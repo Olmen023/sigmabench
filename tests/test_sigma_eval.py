@@ -68,6 +68,12 @@ CASES: list[tuple[str, dict[str, Any], Event, bool]] = [
     ("barra-simple-ante-letra-es-literal", {"F": r"C:\Windows"}, {"F": "c:\\windows"}, True),
     ("regex-metacaracteres-en-literal", {"F|contains": "a.b(c)"}, {"F": "xa.b(c)x"}, True),
     ("regex-metacaracteres-no-son-regex", {"F|contains": "a.b"}, {"F": "axb"}, False),
+    # Camino general de comodines (regex con fullmatch); ver docs/mutaciones.md.
+    ("comodin-multi-admite-vacio", {"F": "a*d"}, {"F": "ad"}, True),
+    ("comodin-en-medio-ignora-mayusculas", {"F": "a*D"}, {"F": "ABcd"}, True),
+    ("comodin-es-cadena-completa", {"F": "a?c"}, {"F": "xabcx"}, False),
+    ("comodin-literal-con-metacaracteres", {"F": "x.y?"}, {"F": "x.yq"}, True),
+    ("comodin-metacaracteres-no-son-regex", {"F": "x.y?"}, {"F": "xzyq"}, False),
     # cased
     ("cased-si", {"F|cased": "Abc"}, {"F": "Abc"}, True),
     ("cased-no", {"F|cased": "Abc"}, {"F": "abc"}, False),
@@ -94,6 +100,7 @@ CASES: list[tuple[str, dict[str, Any], Event, bool]] = [
     ("cidr-no-es-ip", {"IP|cidr": "10.0.0.0/8"}, {"IP": "no-es-ip"}, False),
     ("cidr-v6-dentro", {"IP|cidr": "fe80::/10"}, {"IP": "fe80::1"}, True),
     ("cidr-version-distinta", {"IP|cidr": "10.0.0.0/8"}, {"IP": "::1"}, False),
+    ("cidr-con-espacios", {"IP|cidr": "10.0.0.0/8"}, {"IP": " 10.1.2.3 "}, True),
     # exists
     ("exists-true-presente", {"F|exists": True}, {"F": "x"}, True),
     ("exists-true-presente-vacio", {"F|exists": True}, {"F": ""}, True),
@@ -108,6 +115,7 @@ CASES: list[tuple[str, dict[str, Any], Event, bool]] = [
     ("gt-no-numerico", {"N|gt": 5}, {"N": "abc"}, False),
     ("gt-ausente", {"N|gt": 5}, {"M": 9}, False),
     ("gt-booleano-no-es-numero", {"N|gt": 0}, {"N": True}, False),
+    ("gt-infinito-no-es-numero", {"N|gt": 5}, {"N": "inf"}, False),
     ("gte-igual", {"N|gte": 5}, {"N": 5}, True),
     ("gte-menor", {"N|gte": 5}, {"N": 4}, False),
     ("lt-si", {"N|lt": 5}, {"N": 4}, True),
@@ -123,11 +131,13 @@ CASES: list[tuple[str, dict[str, Any], Event, bool]] = [
     ("fieldref-contains", {"A|fieldref|contains": "B"}, {"A": "xfoox", "B": "foo"}, True),
     ("fieldref-contains-no", {"A|fieldref|contains": "B"}, {"A": "xfox", "B": "foo"}, False),
     ("fieldref-cased-no", {"A|cased|fieldref": "B"}, {"A": "x", "B": "X"}, False),
+    ("fieldref-lista-alguno", {"A|fieldref": "B"}, {"A": ["x", "y"], "B": "Y"}, True),
     # null y cadena vacía
     ("null-ausente", {"F": None}, {"G": "x"}, True),
     ("null-vacio", {"F": None}, {"F": ""}, True),
     ("null-con-valor", {"F": None}, {"F": "x"}, False),
     ("null-none-del-evento", {"F": None}, {"F": None}, True),
+    ("null-lista-con-vacio", {"F": None}, {"F": ["a", ""]}, True),
     ("vacio-ausente-no-casa", {"F": ""}, {"G": "x"}, False),
     ("vacio-casa-vacio", {"F": ""}, {"F": ""}, True),
     ("vacio-no-casa-con-valor", {"F": ""}, {"F": "x"}, False),

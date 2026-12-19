@@ -1,0 +1,84 @@
+# Mutación manual guiada del evaluador (decisión 36a)
+
+Método: cada mutante es un cambio de una línea o de un bloque corto que se aplica solo, se ejecutan
+las pruebas pertinentes y se restauran los bytes originales del fichero; `git diff src/` queda
+vacío entre mutantes y al final. Ronda 1, con las pruebas de antes de este tramo: `test_sigma_eval.py`,
+`test_pysigma_engine.py` y `test_integracion.py` (columna «Pruebas»: «E+M+I»). Ronda 2, solo para
+los supervivientes: se reaplica cada mutante contra el fichero donde va su prueba nueva
+(`test_sigma_eval.py` = «E», `test_pysigma_engine.py` = «M»).
+
+Resumen: 48 mutantes; 35 matados en la ronda 1; 13 supervivientes, de los que 11 quedan matados
+por una prueba nueva y 2 son equivalentes. Ninguna prueba nueva falló sobre el código sin mutar:
+no apareció ningún error real del evaluador.
+
+`sigma_eval.py` = `E.py`; `pysigma_engine.py` = `P.py`. En «Mata», `[caso]` es un caso de
+`test_modificador` de `test_sigma_eval.py`.
+
+| Id | Fichero:función | Cambio | Pruebas | Resultado | Mata |
+|---|---|---|---|---|---|
+| M01 | E.py:_string_matcher | literal sin comodines: no pliega el evento (`t == literal`) | E+M+I | matado | `[igual-ignora-mayusculas]` |
+| M02 | E.py:_string_matcher.fold | `fold` no pliega el texto de la regla | E+M+I | matado | `[igual-ignora-mayusculas]` |
+| M03 | E.py:_string_matcher | `cased`: compara el evento en minúsculas | E+M+I | matado | `[cased-si]` |
+| M04 | E.py:_string_matcher | `endswith` sin plegar el evento | E+M+I | matado | `[endswith]` |
+| M05 | E.py:_string_matcher | `contains` sin plegar el evento | E+M+I | matado | `[contains]` |
+| M06 | E.py:_string_matcher | `cased` + `startswith`: pliega el evento | E+M+I | matado | `[cased-startswith-si]` |
+| M07 | E.py:_string_matcher | `*` solo: no casa con `""` | E+M+I | matado | `[comodin-total-presente-vacio]` |
+| M08 | E.py:_string_matcher | `*` -> `.+` (no admite vacío) | E+M+I; E | superviviente; matado con prueba nueva | `[comodin-multi-admite-vacio]` (nueva) |
+| M09 | E.py:_string_matcher | `?` -> `.?` (admite vacío) | E+M+I | matado | `[comodin-simple-no-es-vacio]` |
+| M10 | E.py:_string_matcher | literal sin `re.escape` en el regex de comodines | E+M+I; E | superviviente; matado con prueba nueva | `[comodin-metacaracteres-no-son-regex]` (nueva) |
+| M11 | E.py:_string_matcher | sin `DOTALL` | E+M+I | matado | `[comodin-multi-cruza-saltos]` |
+| M12 | E.py:_string_matcher | regex de comodines sin `IGNORECASE` | E+M+I; E | superviviente; matado con prueba nueva | `[comodin-en-medio-ignora-mayusculas]` (nueva) |
+| M13 | E.py:_string_matcher | `fullmatch` -> `search` | E+M+I; E | superviviente; matado con prueba nueva | `[comodin-es-cadena-completa]` (nueva) |
+| M14 | E.py:_regex_leaf | flags `i/m/s` de la regla ignorados | E+M+I | matado | `[re-flag-i]` |
+| M15 | E.py:_regex_leaf | `re.search` -> `re.match` | E+M+I | matado | `[re-busca]` |
+| M16 | E.py:_cidr_leaf | quita la comprobación de versión IP | E+M+I; E | **equivalente** | ninguna (ver nota 1) |
+| M17 | E.py:_cidr_leaf | sin `strip()` del texto | E+M+I; E | superviviente; matado con prueba nueva | `[cidr-con-espacios]` (nueva) |
+| M18 | E.py:_COMPARE | `gte` -> `gt` | E+M+I | matado | `[gte-igual]` |
+| M19 | E.py:_COMPARE | `lt` -> `le` | E+M+I | matado | `[lt-igual-no]` |
+| M20 | E.py:_as_number | booleanos tratados como números | E+M+I | matado | `[gt-booleano-no-es-numero]` |
+| M21 | E.py:_as_number | admite texto infinito (`"inf"`) | E+M+I; E | superviviente; matado con prueba nueva | `[gt-infinito-no-es-numero]` (nueva) |
+| M22 | E.py:_fieldref_leaf | `fieldref` pliega solo con `cased` (invertido) | E+M+I | matado | `[fieldref-igual]` |
+| M23 | E.py:_fieldref_leaf | `fieldref` + `contains`: `a in b` | E+M+I | matado | `[fieldref-contains]` |
+| M24 | E.py:_fieldref_leaf | lista del evento: `any` -> `all` | E+M+I; E | superviviente; matado con prueba nueva | `[fieldref-lista-alguno]` (nueva) |
+| M25 | E.py:_null_leaf | `null` no casa con `""` | E+M+I | matado | `[null-vacio]` |
+| M26 | E.py:_null_leaf | `null` no casa con campo ausente | E+M+I | matado | `[null-ausente]` |
+| M27 | E.py:_null_leaf | lista del evento: `any` -> `all` | E+M+I; E | superviviente; matado con prueba nueva | `[null-lista-con-vacio]` (nueva) |
+| M28 | E.py:compile_leaf | `exists` ignora `true`/`false` | E+M+I | matado | `[exists-false-ausente]` |
+| M29 | E.py:compile_leaf | expansión (`windash`, `base64offset`): `any` -> `all` | E+M+I | matado | `[base64offset-desplazamiento-0]` |
+| M30 | E.py:_expansion_values | no aplana expansiones anidadas | E+M+I; E | **equivalente** | ninguna (ver nota 2) |
+| M31 | E.py:_on_text | lista del evento: `any` -> `all` | E+M+I | matado | `[lista-evento-alguno]` |
+| M32 | E.py:_on_text | campo ausente casa | E+M+I | matado | `[vacio-ausente-no-casa]` |
+| M33 | E.py:_on_elements | lista numérica: `any` -> `all` | E+M+I | matado | `[lista-evento-numeros]` |
+| M34 | E.py:compile_condition | NOT sin negar | E+M+I | matado | `[neq-niega]` |
+| M35 | E.py:compile_condition | AND -> OR (afecta a `all`) | E+M+I | matado | `[contains-all-no]` |
+| M36 | E.py:compile_condition | OR -> AND (afecta a listas de valores) | E+M+I | matado | `[lista-regla-alguno]` |
+| M37 | E.py:compile_leaf | número: igualdad -> subcadena | E+M+I | matado | `[numero-no-es-prefijo]` |
+| M38 | E.py:compile_leaf | booleano sin plegar a minúsculas | E+M+I | matado | `[booleano]` |
+| P01 | P.py:PySigmaEngine.match (prefiltro) | unión con lista: cuenta doble el evento | E+M+I | matado | `test_union_de_variantes_sin_contar_doble[True]` |
+| P02 | P.py:PySigmaEngine.match (sin prefiltro) | unión con lista: cuenta doble el evento | E+M+I; M | superviviente; matado con prueba nueva | `test_union_de_variantes_sin_contar_doble[False]` (nueva) |
+| P03 | P.py:PySigmaEngine._variants | conserva B cuando el pipeline de auditoría NO transforma | E+M+I | matado | `test_variante_b_solo_cuando_el_pipeline_de_auditoria_transforma` |
+| P04 | P.py:PySigmaEngine._variants | acepta variantes sin `Channel`/`EventID` | E+M+I | matado | `test_reglas_evaluadas_en_orden_de_ruta` |
+| P05 | P.py:PySigmaEngine._load_rule | excluye con el motivo de A aunque sea `error_pipeline` | E+M+I | matado | `test_fallo_de_a_evalua_solo_con_b_y_queda_visible` |
+| P06 | P.py:PySigmaEngine._load_rule | fallo de B anotado en `variant_a_failed` | E+M+I | matado | `test_variantes_de_cada_regla` |
+| P07 | P.py:_build_variant | guardia sin exigir que el pipeline añadiera la condición | E+M+I; M | superviviente; matado con prueba nueva | `test_eventid_propio_de_la_regla_no_cuenta_como_mapeo` (nueva) |
+| P08 | P.py:_build_variant | lista de condiciones: `any` -> `all` | E+M+I; M | superviviente; matado con prueba nueva | `test_lista_de_condiciones_dispara_si_casa_alguna` (nueva) |
+| P09 | P.py:PySigmaEngine.match (prefiltro) | disparos por variante anotados siempre en A | E+M+I | matado | `test_variante_b_solo_cuando_el_pipeline_de_auditoria_transforma` |
+| P10 | P.py:PySigmaEngine._variants | fallo del pipeline de B no se registra | E+M+I | matado | `test_variantes_de_cada_regla` |
+
+Cobertura pedida: plegado de mayúsculas (M01–M06, M12, M22, M38); comodines y escapes (M07–M13);
+regex y flags (M14, M15); `cidr` (M16, M17); `lt/lte/gt/gte` (M18–M21); `fieldref` (M22–M24);
+`null`/`exists` (M25–M28); expansión de modificadores: `contains`/`startswith`/`endswith` son los
+caminos rápidos de M04–M06, `all` es M35, `windash`/`base64offset` son M29 y M30 (`base64` sin
+`offset` lo convierte pySigma en un literal, cubierto por M01/M02); any/all de listas (M24, M27,
+M31, M33, M36); NOT/AND/OR (M34–M36); unión y clasificación de variantes (P01–P10).
+
+## Notas sobre los equivalentes
+
+1. **M16.** `ipaddress` ya devuelve `False` en `dirección in red` si las versiones difieren
+   (`_BaseNetwork.__contains__` lo comprueba antes que nada, Python 3.13), así que quitar
+   `address.version == network.version` no cambia ningún resultado. Comprobado: `::1` en
+   `10.0.0.0/8`, `10.0.0.1` en `::/0` y `::ffff:10.0.0.1` en `10.0.0.0/8` dan `False`. Se deja la
+   comprobación explícita por claridad.
+2. **M30.** Si `_expansion_values` no aplana, `compile_leaf` recibe la expansión anidada y la
+   compila otra vez con `_any` (su primera rama es `SigmaExpansion`); un `any` de `any` es el mismo
+   `any` plano, así que el predicado es idéntico.

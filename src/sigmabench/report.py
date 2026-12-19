@@ -493,6 +493,54 @@ def _variant_cell(variants: dict[str, dict[str, int] | None] | None) -> str:
     return " · ".join(cells) or "-"
 
 
+# Ids que lista la «Comparación por variante» en cada grupo (los primeros por orden de id).
+VARIANT_LIST_LIMIT = 10
+
+
+def _fires_with(variants: dict[str, dict[str, int] | None], name: str) -> bool:
+    counts = variants.get(name)
+    return counts is not None and counts["samples"] > 0
+
+
+def _variant_comparison_lines(fired: list[dict[str, Any]]) -> list[str]:
+    """Reglas que disparan solo con A, solo con B o con ambas (decisión 36), de `variants`.
+
+    Solo se llama con un motor real que desglosa por variante. «Ambas» no exige que sea en la
+    misma muestra; una regla que dispara sin disparos por variante va a «sin desglose», que solo
+    se muestra si no está vacío. No añade claves al JSON.
+    """
+    groups: dict[str, list[str]] = {"solo A": [], "solo B": [], "ambas": [], "sin desglose": []}
+    for r in fired:
+        variants = r["variants"]
+        if variants is None:
+            continue
+        a, b = _fires_with(variants, "A"), _fires_with(variants, "B")
+        key = "ambas" if a and b else "solo A" if a else "solo B" if b else "sin desglose"
+        groups[key].append(r["rule_id"])
+    lines = [
+        "",
+        "## Comparación por variante",
+        "",
+        f"De las {sum(len(v) for v in groups.values())} reglas que disparan en alguna muestra, "
+        "con qué variante de pipeline lo hacen (según `rules[].variants`; «ambas» no exige que "
+        f"sea en la misma muestra). Se listan los {VARIANT_LIST_LIMIT} primeros ids de cada "
+        "grupo por orden de id.",
+        "",
+        "| Disparan con | Reglas | Primeras por id |",
+        "|---|---:|---|",
+    ]
+    for name, ids in groups.items():
+        if name == "sin desglose" and not ids:
+            continue
+        ordered = sorted(ids)
+        shown = ", ".join(f"`{i}`" for i in ordered[:VARIANT_LIST_LIMIT]) or "-"
+        rest = len(ordered) - VARIANT_LIST_LIMIT
+        if rest > 0:
+            shown += f" (y {rest} más)"
+        lines.append(f"| {name} | {len(ordered)} | {shown} |")
+    return lines
+
+
 def to_markdown(report: dict[str, Any]) -> str:
     s = report["summary"]
     toy = report["engine"] == TOY_ENGINE
@@ -567,6 +615,8 @@ def to_markdown(report: dict[str, Any]) -> str:
         if with_variants:
             row += f" {_variant_cell(r['variants'])} |"
         lines.append(row)
+    if with_variants and not toy:
+        lines += _variant_comparison_lines(fired)
     errored = [x for x in report["samples"] if x["error"]]
     if errored:
         lines += ["", "## Muestras con error", ""]

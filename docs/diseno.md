@@ -4,8 +4,11 @@ Estado: tercer tramo. Además del esqueleto y del evaluador de juguete, están i
 real `pysigma-ast` (evaluador propio sobre el AST de condiciones de pySigma, con los pipelines
 `pysigma-pipeline-sysmon` y `pysigma-pipeline-windows`; no se usa el backend SQLite) y el lector
 real `evtx` (`evtx` 0.15.0, solo en rueda binaria). Los valores por defecto de la CLI siguen
-siendo `toy`/`json`. El tercer tramo añade la atribución DRL por regla (decisión 31). Ver
-`dependencias.md` y las decisiones 16–33.
+siendo `toy`/`json`. El tercer tramo añade la atribución DRL por regla (decisión 31) y el cuarto,
+la mutación del evaluador (`mutaciones.md`), la «Comparación por variante» del Markdown y la
+metodología (decisión 36). Ver `dependencias.md`, las decisiones 16–36 y
+[metodologia.md](metodologia.md), que resume qué mide el banco y cita la decisión de cada
+afirmación.
 
 ## Objetivo
 
@@ -418,6 +421,14 @@ excluidas solo aparecen como recuento por motivo. Con un motor real y sin un fic
 etiquetas `frozen`, el Markdown empieza con `# Informe sigmabench — PROVISIONAL / NO OFICIAL` y
 una cita que explica por qué (sin sidecar: solo por táctica; con sidecar `draft`: etiquetas sin
 firmar).
+
+Con un motor real que desglosa por variante, el Markdown añade tras «Por regla» la sección
+«Comparación por variante» (decisión 36): de las reglas que disparan en alguna muestra, cuántas lo
+hacen solo con A, solo con B y con ambas, según `rules[].variants` (una variante dispara si su
+`samples` es mayor que 0; «ambas» no exige que sea en la misma muestra), con los 10 primeros ids
+de cada grupo en orden de id y el número de los que no se listan. Si alguna regla dispara sin
+disparos por variante, se cuenta aparte como «sin desglose». No añade claves al JSON: el esquema
+sigue en 2.1. Con el motor de juguete, o si ninguna regla trae variantes, la sección no aparece.
 
 ### Informe de ejemplo
 

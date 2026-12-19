@@ -109,6 +109,7 @@ vulnerability reporting, once the repository is public), not in a public issue.
 
 ## Documentation (Spanish)
 
+- [docs/metodologia.md](docs/metodologia.md): methodology, what is measured and how, each claim tied to its decision.
 - [docs/diseno.md](docs/diseno.md): design, metrics, report schema and limits.
 - [docs/decisiones.md](docs/decisiones.md): decisions and open questions.
 - [docs/dependencias.md](docs/dependencias.md): pinned dependencies, rules and data sources.

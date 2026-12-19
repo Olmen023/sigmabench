@@ -232,6 +232,20 @@
     - Queda pendiente cotejar `rules_commit` con `<rules>/version.txt`: antes hay que confirmar su
       formato, porque un código 2 falso bloquearía usos legítimos.
 
+## Decisiones del 2026-12-19 (tramo 4: solidez del evaluador)
+
+36. **Tramo 4: solidez del evaluador, sin datos nuevos.** Se hace sin red, sin dependencias nuevas
+    y sin decisiones del mantenedor.
+    - (a) Mutación manual guiada de `sigma_eval.py` y de la unión de variantes (al menos 20
+      mutantes). Cada mutante que sobreviva queda con una prueba que lo mata o con su equivalencia
+      justificada. El registro va en `docs/mutaciones.md`, que se versiona: no en
+      `docs/revision/`, que queda fuera del repo.
+    - (b) El Markdown añade una «Comparación por variante» (solo A, solo B o ambas), derivada de
+      `rules[].variants`. El esquema sigue en 2.1.
+    - (c) `docs/metodologia.md`: cada afirmación cita su decisión y el README la enlaza.
+    - No se tocan `labels/` ni `docs/resultados/`. Si aparece un error que altere cifras, se
+      documenta y el informe se regenera con fecha nueva, sin sobrescribir el anterior.
+
 ## Dudas abiertas
 
 - El autor de los commits locales lleva un correo personal: hay que decidir antes del primer push

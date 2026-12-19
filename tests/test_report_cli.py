@@ -240,6 +240,85 @@ def test_cli_error_does_not_leak_absolute_paths(
     assert str(tmp_path) not in err and tmp_path.as_posix() not in err
 
 
+def _with_variants(rule_id: str, a: int | None, b: int | None, fired: int = 1) -> dict[str, Any]:
+    """Regla del informe con `variants` construidas: muestras por variante (None = no la tiene)."""
+
+    def slot(n: int | None) -> dict[str, int] | None:
+        return None if n is None else {"samples": n, "events": n}
+
+    return {
+        "rule_id": rule_id,
+        "title": "t",
+        "source": None,
+        "author": None,
+        "author_email_omitted": False,
+        "url": None,
+        "origin": None,
+        "status": None,
+        "level": None,
+        "hits": 0,
+        "off_target": 0,
+        "unscored": fired,
+        "fired_samples": fired,
+        "off_target_opportunities": 0,
+        "off_target_rate": None,
+        "variants": {"A": slot(a), "B": slot(b)},
+    }
+
+
+def test_markdown_comparacion_por_variante(run_result: RunResult, metrics: Metrics) -> None:
+    # Decisión 36: solo A, solo B y ambas, de rules[].variants; lista de los 10 primeros por id.
+    report = _report(run_result, metrics)
+    report["engine"] = "pysigma-ast"
+    only_b = [_with_variants(f"b{i:02d}", 0, 1) for i in range(12, 0, -1)]  # 12, desordenadas
+    report["rules"] = [
+        _with_variants("a1", 2, None),  # sin variante B: solo A
+        _with_variants("a2", 1, 0),
+        _with_variants("ab", 1, 3),  # ambas
+        *only_b,
+        _with_variants("silenciosa", 0, 0, fired=0),  # no dispara: no cuenta
+    ]
+    json_before = to_json(report)
+    md = to_markdown(report)
+    assert to_json(report) == json_before  # no toca el informe (esquema 2.1, sin claves nuevas)
+    assert "## Comparación por variante" in md
+    assert "De las 15 reglas que disparan en alguna muestra" in md
+    assert "| solo A | 2 | `a1`, `a2` |" in md
+    assert "| ambas | 1 | `ab` |" in md
+    first_ten = ", ".join(f"`b{i:02d}`" for i in range(1, 11))
+    assert f"| solo B | 12 | {first_ten} (y 2 más) |" in md
+    assert "sin desglose" not in md
+    assert md.index("## Por regla") < md.index("## Comparación por variante")
+    # Una regla que dispara sin disparos por variante va aparte.
+    report["rules"].append(_with_variants("rara", 0, 0, fired=1))
+    assert "| sin desglose | 1 | `rara` |" in to_markdown(report)
+
+
+def test_markdown_sin_variantes_no_compara(run_result: RunResult, metrics: Metrics) -> None:
+    report = _report(run_result, metrics)
+    assert "Comparación por variante" not in to_markdown(report)  # juguete
+    report["engine"] = "pysigma-ast"  # motor real, pero ninguna regla trae variantes
+    assert all(r["variants"] is None for r in report["rules"])
+    assert "Comparación por variante" not in to_markdown(report)
+
+
+def test_informe_de_ejemplo_identico_byte_a_byte(fixtures_dir: Path, tmp_path: Path) -> None:
+    # docs/informe-ejemplo.* se regenera con el motor de juguete y no cambia (salvo la versión de
+    # python si la del entorno es otra).
+    docs = Path(__file__).resolve().parent.parent / "docs"
+    out = tmp_path / "out"
+    assert _cli_run(fixtures_dir, out) == 0
+    expected_json = (docs / "informe-ejemplo.json").read_bytes()
+    recorded = json.loads(expected_json)["inputs"]["versions"]["python"]
+    current = json.loads((out / "report.json").read_bytes())["inputs"]["versions"]["python"]
+    for name in ("report.json", "report.md"):
+        got = (out / name).read_text(encoding="utf-8")
+        got = got.replace(f'"python": "{current}"', f'"python": "{recorded}"')
+        got = got.replace(f"python {current}", f"python {recorded}")
+        target = docs / name.replace("report", "informe-ejemplo")
+        assert got.encode("utf-8") == target.read_bytes()
+
+
 def test_digest_files_orders_by_posix_string(tmp_path: Path) -> None:
     (tmp_path / "a.json").write_bytes(b"1")
     (tmp_path / "B.json").write_bytes(b"2")

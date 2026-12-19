@@ -263,7 +263,8 @@ def test_disparos_por_regla_y_variante(engine: PySigmaEngine) -> None:
     assert engine.last_variant_hits[VARIANT_B][REG_RUN] == 1
 
 
-def test_union_de_variantes_sin_contar_doble(engine: PySigmaEngine) -> None:
+@pytest.mark.parametrize("prefilter", [True, False])
+def test_union_de_variantes_sin_contar_doble(engine: PySigmaEngine, prefilter: bool) -> None:
     # Un evento con Channel/EventID en lista casa a la vez con el guardia de A y el de B.
     both: Event = {
         "EventID": [1, 4688],
@@ -271,7 +272,7 @@ def test_union_de_variantes_sin_contar_doble(engine: PySigmaEngine) -> None:
         "Image": WHOAMI_EXE,
         "NewProcessName": WHOAMI_EXE,
     }
-    assert engine.match([both]) == {WHOAMI: 1}
+    assert engine.match([both], prefilter=prefilter) == {WHOAMI: 1}
     assert engine.last_variant_hits[VARIANT_A] == {WHOAMI: 1}
     assert engine.last_variant_hits[VARIANT_B] == {WHOAMI: 1}
 
@@ -438,6 +439,61 @@ def test_documento_de_filtro_se_excluye_como_filtro(tmp_path: Path) -> None:
         ("00000000-0000-4000-8000-000000000030", "filtro.yml", FILTRO),
         ("filtro_sin_id.yml", "filtro_sin_id.yml", FILTRO),
     ]
+
+
+NO_MAPPING_OWN_EVENTID = """\
+title: Fixture - sin mapeo con EventID propio
+id: 00000000-0000-4000-8000-000000000031
+status: test
+logsource:
+  product: windows
+  category: file_access
+detection:
+  selection:
+    EventID: 11
+    TargetFilename|endswith: '.txt'
+  condition: selection
+"""
+
+
+def test_eventid_propio_de_la_regla_no_cuenta_como_mapeo(tmp_path: Path) -> None:
+    # El guardia del prefiltro solo toma Channel/EventID que añade el pipeline; el EventID que
+    # trae la propia regla es cuerpo, así que sin mapeo de logsource la regla se excluye.
+    (tmp_path / "r.yml").write_text(NO_MAPPING_OWN_EVENTID, encoding="utf-8")
+    engine = PySigmaEngine()
+    assert list(engine.load_rules(tmp_path)) == []
+    assert [(x.rule_id, x.reason) for x in engine.excluded] == [
+        ("00000000-0000-4000-8000-000000000031", LOGSOURCE_SIN_MAPEO)
+    ]
+
+
+CONDITION_LIST = """\
+title: Fixture - lista de condiciones
+id: 00000000-0000-4000-8000-000000000032
+status: test
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  sel_a:
+    Image|endswith: '\\\\a.exe'
+  sel_b:
+    Image|endswith: '\\\\b.exe'
+  condition:
+    - sel_a
+    - sel_b
+"""
+
+
+def test_lista_de_condiciones_dispara_si_casa_alguna(tmp_path: Path) -> None:
+    (tmp_path / "r.yml").write_text(CONDITION_LIST, encoding="utf-8")
+    engine = PySigmaEngine()
+    (info,) = engine.load_rules(tmp_path)
+    rid = info.rule_id
+    for prefilter in (True, False):
+        assert engine.match([_sysmon(1, Image=r"C:\x\a.exe")], prefilter=prefilter) == {rid: 1}
+        assert engine.match([_sysmon(1, Image=r"C:\x\b.exe")], prefilter=prefilter) == {rid: 1}
+        assert engine.match([_sysmon(1, Image=r"C:\x\c.exe")], prefilter=prefilter) == {}
 
 
 class _TypeErrorPipeline(_FailingPipeline):

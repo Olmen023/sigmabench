@@ -15,7 +15,8 @@ Semántica (Sigma estándar, decisión 19):
 - `re` usa `re.search` de Python (con flags i/m/s si la regla los pide); un patrón que Python no
   compila lanza `Unsupported` y la regla se excluye.
 - `cidr` con `ipaddress` (un valor que no es IP no casa), `exists`, `fieldref`.
-- Keywords (valores sin campo), placeholders, `neq`, modificadores de marca de tiempo y cualquier
+- `neq` se evalúa como negación (así lo entrega pySigma 2.x).
+- Keywords (valores sin campo), placeholders, modificadores de marca de tiempo y cualquier
   tipo desconocido lanzan `Unsupported`: nunca se convierten en un falso «no dispara».
 """
 
