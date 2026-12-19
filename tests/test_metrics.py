@@ -1,0 +1,105 @@
+from pathlib import Path
+
+from sigma_bench.labeling import discover_samples
+from sigma_bench.metrics import Metrics, compute
+from sigma_bench.runner import RunResult, run
+from sigma_bench.toy import JsonEventReader, ToyRuleEngine
+
+
+def _run_dir(rules: Path, samples: Path) -> RunResult:
+    engine, reader = ToyRuleEngine(), JsonEventReader()
+    return run(
+        engine, reader, engine.load_rules(rules), discover_samples(samples, reader.extensions)
+    )
+
+
+def test_label_metrics_detected_and_missed(metrics: Metrics) -> None:
+    by = {(m.kind, m.label): m for m in metrics.labels}
+    assert by[("technique", "T1059.001")].detected
+    assert by[("technique", "T1059.001")].detecting_rules == ("toy-ps-enc",)
+    assert by[("technique", "T1070.001")].detected
+    miss = by[("technique", "T1218.011")]
+    assert not miss.detected and miss.rules_available == 0
+    assert by[("tactic", "defense-evasion")].samples == 2
+    assert by[("tactic", "defense-evasion")].samples_detected == 1
+    assert by[("tactic", "discovery")].detected
+    assert metrics.technique_coverage == (2, 3)
+    assert metrics.tactic_coverage == (3, 3)
+
+
+def test_rule_metrics_off_target_is_not_counted_as_hit(metrics: Metrics) -> None:
+    r = {m.rule_id: m for m in metrics.rules}
+    # whoami dispara en: muestra T1059.001 (fuera de etiqueta), Discovery (acierto por
+    # táctica) y Other/events.json (sin etiquetas: no puntúa).
+    w = r["toy-whoami"]
+    assert (w.hits, w.off_target, w.unscored, w.fired_samples) == (1, 1, 1, 3)
+    # Oportunidades: muestras etiquetadas sin error donde la etiqueta NO coincide (T1070.001,
+    # T1218.011 y T1059.001); Discovery coincide y Other/events.json no está etiquetada.
+    assert w.off_target_opportunities == 3
+    assert (r["toy-ps-enc"].hits, r["toy-ps-enc"].off_target) == (1, 0)
+    assert r["toy-lsass"].fired_samples == 0
+    assert r["toy-lsass"].off_target_opportunities == 4
+
+
+def test_broken_sample_is_reported_and_excluded(metrics: Metrics, run_result: RunResult) -> None:
+    assert metrics.samples_errored == 1
+    assert metrics.samples_unlabelled == 2  # Other/broken.json y Other/events.json
+    broken = next(s for s in run_result.samples if s.sample.rel_path == "Other/broken.json")
+    assert broken.error is not None and broken.error.startswith("JSONDecodeError")
+
+
+def test_label_with_only_errored_samples_stays_as_undetected(tmp_path: Path) -> None:
+    rules, samples = tmp_path / "rules", tmp_path / "samples"
+    (rules).mkdir()
+    (samples / "Execution").mkdir(parents=True)
+    (rules / "r.json").write_text(
+        '{"id": "r", "tags": ["attack.execution"], "detection": {"EventID": 1}}', encoding="utf-8"
+    )
+    (samples / "Execution" / "roto.json").write_text("{ no es json", encoding="utf-8")
+    m = compute(_run_dir(rules, samples))
+    (label,) = m.labels
+    assert (label.label, label.samples, label.samples_errored) == ("execution", 1, 1)
+    assert not label.detected and label.rules_available == 1
+    assert m.tactic_coverage == (0, 1)
+
+
+def test_errored_samples_are_not_off_target_opportunities(tmp_path: Path) -> None:
+    rules, samples = tmp_path / "rules", tmp_path / "samples"
+    rules.mkdir()
+    (samples / "Execution").mkdir(parents=True)
+    (samples / "Discovery").mkdir()
+    (rules / "r.json").write_text(
+        '{"id": "r", "tags": ["attack.execution"], "detection": {"EventID": 1}}', encoding="utf-8"
+    )
+    # Regla de otra táctica que dispararía en la muestra rota si se pudiera leer.
+    (rules / "o.json").write_text(
+        '{"id": "o", "tags": ["attack.discovery"], "detection": {"EventID": 1}}', encoding="utf-8"
+    )
+    (samples / "Execution" / "roto.json").write_text("{ no es json", encoding="utf-8")
+    m = compute(_run_dir(rules, samples))
+    other = {r.rule_id: r for r in m.rules}["o"]
+    assert other.off_target_opportunities == 0
+
+
+def test_rule_of_another_technique_gives_no_credit(tmp_path: Path) -> None:
+    # La regla declara la táctica de la muestra pero una técnica distinta: dispara y aun así no
+    # puntúa ni por técnica ni por táctica (la muestra tiene técnica, se compara por técnica).
+    rules, samples = tmp_path / "rules", tmp_path / "samples"
+    rules.mkdir()
+    (samples / "Defense Evasion" / "T1070.001_x").mkdir(parents=True)
+    (rules / "x.json").write_text(
+        '{"id": "x", "tags": ["attack.t1218.011", "attack.defense-evasion"],'
+        ' "detection": {"EventID": 1}}',
+        encoding="utf-8",
+    )
+    (samples / "Defense Evasion" / "T1070.001_x" / "e.json").write_text(
+        '[{"EventID": 1}]', encoding="utf-8"
+    )
+    m = compute(_run_dir(rules, samples))
+    by = {(x.kind, x.label): x for x in m.labels}
+    assert not by[("tactic", "defense-evasion")].detected
+    assert by[("tactic", "defense-evasion")].rules_available == 1
+    assert not by[("technique", "T1070.001")].detected
+    assert by[("technique", "T1070.001")].rules_available == 0
+    (rm,) = m.rules
+    assert (rm.hits, rm.off_target, rm.off_target_opportunities) == (0, 1, 1)

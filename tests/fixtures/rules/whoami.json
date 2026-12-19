@@ -1,0 +1,2 @@
+{"id": "toy-whoami", "title": "whoami", "tags": ["attack.t1033", "attack.discovery"],
+ "detection": {"Image|endswith": "\\whoami.exe"}}

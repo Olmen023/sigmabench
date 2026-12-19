@@ -1,0 +1,237 @@
+{
+  "engine": "toy",
+  "inputs": {
+    "benign_corpus": null,
+    "labels_dataset_commit": null,
+    "labels_digest_sha256": null,
+    "labels_file_used": false,
+    "labels_status": null,
+    "rules_count": 4,
+    "rules_digest_sha256": "b0b6c37812010a517932a78961be2d679d1c0953ebd4841195b1feb29ce5adef",
+    "samples_count": 6,
+    "samples_digest_sha256": "322947667361bf80868044c957aa8f87bad9191dee464797335184538335a1c0",
+    "samples_missing_from_labels": null
+  },
+  "labels": [
+    {
+      "detected": true,
+      "detecting_rules": [
+        "toy-ps-enc"
+      ],
+      "kind": "technique",
+      "label": "T1059.001",
+      "rules_available": 1,
+      "samples": 1,
+      "samples_detected": 1,
+      "samples_errored": 0
+    },
+    {
+      "detected": true,
+      "detecting_rules": [
+        "toy-clearlog"
+      ],
+      "kind": "technique",
+      "label": "T1070.001",
+      "rules_available": 1,
+      "samples": 1,
+      "samples_detected": 1,
+      "samples_errored": 0
+    },
+    {
+      "detected": false,
+      "detecting_rules": [],
+      "kind": "technique",
+      "label": "T1218.011",
+      "rules_available": 0,
+      "samples": 1,
+      "samples_detected": 0,
+      "samples_errored": 0
+    },
+    {
+      "detected": true,
+      "detecting_rules": [
+        "toy-clearlog"
+      ],
+      "kind": "tactic",
+      "label": "defense-evasion",
+      "rules_available": 1,
+      "samples": 2,
+      "samples_detected": 1,
+      "samples_errored": 0
+    },
+    {
+      "detected": true,
+      "detecting_rules": [
+        "toy-whoami"
+      ],
+      "kind": "tactic",
+      "label": "discovery",
+      "rules_available": 1,
+      "samples": 1,
+      "samples_detected": 1,
+      "samples_errored": 0
+    },
+    {
+      "detected": true,
+      "detecting_rules": [
+        "toy-ps-enc"
+      ],
+      "kind": "tactic",
+      "label": "execution",
+      "rules_available": 1,
+      "samples": 1,
+      "samples_detected": 1,
+      "samples_errored": 0
+    }
+  ],
+  "limitations": [
+    "Un disparo fuera de la etiqueta esperada (off_target) NO es un falso positivo demostrado: las muestras son ataques, no tráfico benigno, y un mismo ataque puede ejercitar varias técnicas. off_target_rate = off_target / off_target_opportunities es solo una señal de ruido o de solapamiento, no una tasa de falsos positivos.",
+    "No hay corpus benigno (inputs.benign_corpus es null): no se mide la tasa real de falsos positivos ni la precisión.",
+    "Un informe con labels_status 'draft' no es un resultado oficial: las etiquetas aún no están congeladas ni firmadas por el mantenedor.",
+    "'detectada' significa que una regla con la etiqueta correcta dispara en alguna muestra etiquetada así; no prueba que la regla detecte la técnica en general.",
+    "Si una técnica no está detectada, puede faltar la regla (rules_available = 0), fallar el motor/lector o estar mal la etiqueta de la muestra: el informe no lo distingue más allá de rules_available.",
+    "Las etiquetas de las muestras vienen de la ruta o de un fichero lateral y se toman como verdad; no se verifican.",
+    "Las tácticas y las técnicas se puntúan por separado; una muestra con técnicas solo se compara por técnica.",
+    "Los resultados dependen del motor y del lector usados (campo 'engine' y 'reader')."
+  ],
+  "reader": "json",
+  "rules": [
+    {
+      "fired_samples": 1,
+      "hits": 1,
+      "level": null,
+      "off_target": 0,
+      "off_target_opportunities": 3,
+      "off_target_rate": 0.0,
+      "rule_id": "toy-clearlog",
+      "status": null,
+      "title": "Borrado del log de seguridad",
+      "unscored": 0
+    },
+    {
+      "fired_samples": 0,
+      "hits": 0,
+      "level": null,
+      "off_target": 0,
+      "off_target_opportunities": 4,
+      "off_target_rate": 0.0,
+      "rule_id": "toy-lsass",
+      "status": null,
+      "title": "Acceso a lsass (nunca dispara en los fixtures)",
+      "unscored": 0
+    },
+    {
+      "fired_samples": 1,
+      "hits": 1,
+      "level": null,
+      "off_target": 0,
+      "off_target_opportunities": 3,
+      "off_target_rate": 0.0,
+      "rule_id": "toy-ps-enc",
+      "status": null,
+      "title": "PowerShell codificado",
+      "unscored": 0
+    },
+    {
+      "fired_samples": 3,
+      "hits": 1,
+      "level": null,
+      "off_target": 1,
+      "off_target_opportunities": 3,
+      "off_target_rate": 0.3333,
+      "rule_id": "toy-whoami",
+      "status": null,
+      "title": "whoami",
+      "unscored": 1
+    }
+  ],
+  "samples": [
+    {
+      "error": null,
+      "events": 1,
+      "fired_rules": {
+        "toy-clearlog": 1
+      },
+      "path": "Defense Evasion/T1070.001_clear_logs/events.json",
+      "tactics": [
+        "defense-evasion"
+      ],
+      "techniques": [
+        "T1070.001"
+      ]
+    },
+    {
+      "error": null,
+      "events": 1,
+      "fired_rules": {},
+      "path": "Defense Evasion/T1218.011_rundll32/events.json",
+      "tactics": [
+        "defense-evasion"
+      ],
+      "techniques": [
+        "T1218.011"
+      ]
+    },
+    {
+      "error": null,
+      "events": 1,
+      "fired_rules": {
+        "toy-whoami": 1
+      },
+      "path": "Discovery/events.json",
+      "tactics": [
+        "discovery"
+      ],
+      "techniques": []
+    },
+    {
+      "error": null,
+      "events": 2,
+      "fired_rules": {
+        "toy-ps-enc": 1,
+        "toy-whoami": 1
+      },
+      "path": "Execution/T1059.001_powershell/events.json",
+      "tactics": [
+        "execution"
+      ],
+      "techniques": [
+        "T1059.001"
+      ]
+    },
+    {
+      "error": "JSONDecodeError: Expecting property name enclosed in double quotes: line 1 column 3 (char 2)",
+      "events": 0,
+      "fired_rules": {},
+      "path": "Other/broken.json",
+      "tactics": [],
+      "techniques": []
+    },
+    {
+      "error": null,
+      "events": 1,
+      "fired_rules": {
+        "toy-whoami": 1
+      },
+      "path": "Other/events.json",
+      "tactics": [],
+      "techniques": []
+    }
+  ],
+  "schema_version": "2.0",
+  "summary": {
+    "samples_errored": 1,
+    "samples_labelled": 4,
+    "samples_unlabelled": 2,
+    "tactic_detection_rate": 1.0,
+    "tactics_detected": 3,
+    "tactics_total": 3,
+    "technique_detection_rate": 0.6667,
+    "techniques_detected": 2,
+    "techniques_total": 3
+  },
+  "tool": {
+    "name": "sigma-bench",
+    "version": "0.1.0"
+  }
+}

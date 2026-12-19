@@ -1,0 +1,231 @@
+import hashlib
+import json
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from sigma_bench.cli import main
+from sigma_bench.labeling import Sidecar
+from sigma_bench.metrics import Metrics
+from sigma_bench.report import SCHEMA_VERSION, build_report, digest_files, to_json, to_markdown
+from sigma_bench.runner import RunResult
+
+MakeSidecar = Callable[..., Path]
+
+
+def _report(
+    run_result: RunResult, metrics: Metrics, sidecar: Sidecar | None = None
+) -> dict[str, Any]:
+    return build_report(
+        run_result,
+        metrics,
+        engine="toy",
+        reader="json",
+        rules_digest="a" * 64,
+        samples_digest="b" * 64,
+        sidecar=sidecar,
+    )
+
+
+def _cli_run(fixtures_dir: Path, out: Path, *extra: str) -> int:
+    return main(
+        [
+            "run",
+            "--rules",
+            str(fixtures_dir / "rules"),
+            "--samples",
+            str(fixtures_dir / "samples"),
+            "--out",
+            str(out),
+            *extra,
+        ]
+    )
+
+
+def test_cli_writes_reports_with_lf_only(fixtures_dir: Path, tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    assert _cli_run(fixtures_dir, out) == 0
+    for name in ("report.json", "report.md"):
+        data = (out / name).read_bytes()
+        assert data and b"\r\n" not in data
+
+
+def test_json_report_schema_keys(run_result: RunResult, metrics: Metrics) -> None:
+    data = json.loads(to_json(_report(run_result, metrics)))
+    assert data["schema_version"] == SCHEMA_VERSION == "2.0"
+    assert set(data) == {
+        "schema_version",
+        "tool",
+        "engine",
+        "reader",
+        "inputs",
+        "summary",
+        "labels",
+        "rules",
+        "samples",
+        "limitations",
+    }
+    # Sin sidecar: las claves nuevas existen y valen null; benign_corpus es siempre null.
+    assert data["inputs"] == {
+        "rules_count": 4,
+        "rules_digest_sha256": "a" * 64,
+        "samples_count": 6,
+        "samples_digest_sha256": "b" * 64,
+        "labels_file_used": False,
+        "labels_digest_sha256": None,
+        "labels_status": None,
+        "labels_dataset_commit": None,
+        "samples_missing_from_labels": None,
+        "benign_corpus": None,
+    }
+    assert {"samples_errored"} <= set(data["labels"][0])
+    assert {"status", "level", "off_target_opportunities"} <= set(data["rules"][0])
+    assert "scorable_samples" not in data["rules"][0]
+    assert any("'draft'" in t for t in data["limitations"])
+    assert any("benign_corpus" in t for t in data["limitations"])
+
+
+def test_json_report_with_sidecar_inputs(run_result: RunResult, metrics: Metrics) -> None:
+    side = Sidecar(
+        {"Discovery/events.json": frozenset({"T1033"})}, "frozen", "toy", "c" * 40, "d" * 64
+    )
+    inp = _report(run_result, metrics, side)["inputs"]
+    assert inp["labels_file_used"] is True
+    assert (inp["labels_digest_sha256"], inp["labels_status"]) == ("d" * 64, "frozen")
+    assert inp["labels_dataset_commit"] == "c" * 40
+    assert inp["samples_missing_from_labels"] == 5  # 6 muestras, solo 1 figura
+    assert inp["benign_corpus"] is None
+
+
+def test_markdown_states_limits_and_misses(run_result: RunResult, metrics: Metrics) -> None:
+    md = to_markdown(_report(run_result, metrics))
+    assert "Límites de estas métricas" in md
+    assert "NO es un falso positivo" in md
+    assert "Motor de juguete" in md
+    assert "| T1218.011 | technique | 1 | 0 | 0 (NO) | 0 | - |" in md
+    assert "Other/broken.json" in md
+
+
+def test_rates_computed_by_hand(run_result: RunResult, metrics: Metrics) -> None:
+    s = _report(run_result, metrics)["summary"]
+    # Técnicas T1070.001 y T1059.001 detectadas, T1218.011 no: 2/3. Tácticas: 3/3.
+    assert (s["technique_detection_rate"], s["tactic_detection_rate"]) == (0.6667, 1.0)
+    rules = {r["rule_id"]: r for r in _report(run_result, metrics)["rules"]}
+    # whoami: dispara fuera de etiqueta en 1 de 3 oportunidades; clearlog y lsass, en ninguna.
+    assert rules["toy-whoami"]["off_target_rate"] == 0.3333
+    assert rules["toy-clearlog"]["off_target_rate"] == 0.0
+    assert rules["toy-lsass"]["off_target_rate"] == 0.0
+    assert rules["toy-whoami"]["status"] is None and rules["toy-whoami"]["level"] is None
+
+
+def test_rates_are_null_when_denominator_is_zero(tmp_path: Path) -> None:
+    rules, samples = tmp_path / "rules", tmp_path / "samples"
+    rules.mkdir()
+    samples.mkdir()
+    (rules / "r.json").write_text(
+        '{"id": "r", "status": "stable", "level": "high", "tags": ["attack.t1033"],'
+        ' "detection": {"EventID": 1}}',
+        encoding="utf-8",
+    )
+    (samples / "sin_etiqueta.json").write_text('[{"EventID": 1}]', encoding="utf-8")
+    out = tmp_path / "out"
+    assert main(["run", "--rules", str(rules), "--samples", str(samples), "--out", str(out)]) == 0
+    data = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert data["summary"]["technique_detection_rate"] is None
+    assert data["summary"]["tactic_detection_rate"] is None
+    (rule,) = data["rules"]
+    assert rule["off_target_opportunities"] == 0 and rule["off_target_rate"] is None
+    assert (rule["status"], rule["level"]) == ("stable", "high")
+    assert "n/d" in (out / "report.md").read_text(encoding="utf-8")
+
+
+def test_cli_run_is_byte_identical_and_without_absolute_paths(
+    fixtures_dir: Path, tmp_path: Path
+) -> None:
+    d1, d2 = tmp_path / "uno", tmp_path / "dos"
+    assert _cli_run(fixtures_dir, d1) == 0
+    assert _cli_run(fixtures_dir, d2) == 0
+    for name in ("report.json", "report.md"):
+        assert (d1 / name).read_bytes() == (d2 / name).read_bytes()
+    text = (d1 / "report.json").read_text(encoding="utf-8")
+    for forbidden in (str(fixtures_dir), fixtures_dir.as_posix(), str(tmp_path)):
+        assert forbidden not in text
+    assert tmp_path.as_posix() not in text
+    data = json.loads(text)
+    assert data["inputs"]["rules_count"] == 4
+    assert (d1 / "report.md").read_text(encoding="utf-8").startswith("# Informe sigma-bench")
+
+
+def test_cli_run_with_sidecar_reports_it_and_warns(
+    fixtures_dir: Path,
+    tmp_path: Path,
+    make_sidecar: MakeSidecar,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    side = make_sidecar({"Discovery/events.json": ["T1033"]})
+    out = tmp_path / "out"
+    assert _cli_run(fixtures_dir, out, "--labels", str(side)) == 0
+    err = capsys.readouterr().err
+    assert "aviso: 5 muestras no figuran en el fichero de etiquetas" in err
+    assert "Execution/T1059.001_powershell/events.json" in err
+    data = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    inp = data["inputs"]
+    assert inp["labels_file_used"] is True and inp["labels_status"] == "draft"
+    assert inp["labels_digest_sha256"] == hashlib.sha256(side.read_bytes()).hexdigest()
+    assert inp["labels_dataset_commit"] == "4ceed2f4706daf601c212a8f91c113dd85349a2c"
+    assert inp["samples_missing_from_labels"] == 5
+    # Sustitución: solo Discovery/events.json quedó etiquetada.
+    assert data["summary"]["samples_labelled"] == 1
+    assert data["summary"]["tactics_total"] == 0
+
+
+def test_cli_labels_warns_about_missing_samples(
+    fixtures_dir: Path, make_sidecar: MakeSidecar, capsys: pytest.CaptureFixture[str]
+) -> None:
+    side = make_sidecar({"Discovery/events.json": ["T1033"]})
+    assert main(["labels", "--samples", str(fixtures_dir / "samples"), "--labels", str(side)]) == 0
+    cap = capsys.readouterr()
+    assert "aviso: 5 muestras no figuran" in cap.err
+    assert "Discovery/events.json\tT1033" in cap.out
+
+
+def test_cli_orphan_sidecar_keys_exit_with_code_2(
+    fixtures_dir: Path, make_sidecar: MakeSidecar, capsys: pytest.CaptureFixture[str]
+) -> None:
+    side = make_sidecar({"Discovery/events.json": [], "fantasma.json": ["T1033"]})
+    code = main(["labels", "--samples", str(fixtures_dir / "samples"), "--labels", str(side)])
+    assert code == 2
+    assert "fantasma.json" in capsys.readouterr().err
+
+
+def test_cli_labels_and_errors(
+    fixtures_dir: Path, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    assert main(["labels", "--samples", str(fixtures_dir / "samples")]) == 0
+    out = capsys.readouterr().out
+    assert "Execution/T1059.001_powershell/events.json\tT1059.001,execution" in out
+    assert main(["run", "--rules", str(tmp_path / "no"), "--samples", str(tmp_path)]) == 2
+    bad = tmp_path / "bad.json"
+    bad.write_text("{}", encoding="utf-8")
+    assert main(["labels", "--samples", str(tmp_path), "--labels", str(bad)]) == 2
+
+
+def test_cli_error_does_not_leak_absolute_paths(
+    fixtures_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    missing = tmp_path / "carpeta" / "no_existe.labels.json"
+    capsys.readouterr()
+    code = main(["labels", "--samples", str(fixtures_dir / "samples"), "--labels", str(missing)])
+    err = capsys.readouterr().err
+    assert code == 2
+    assert "no_existe.labels.json" in err
+    assert str(tmp_path) not in err and tmp_path.as_posix() not in err
+
+
+def test_digest_files_orders_by_posix_string(tmp_path: Path) -> None:
+    (tmp_path / "a.json").write_bytes(b"1")
+    (tmp_path / "B.json").write_bytes(b"2")
+    expected = hashlib.sha256(b"B.json\0" + b"2\0" + b"a.json\0" + b"1\0").hexdigest()
+    assert digest_files(tmp_path, (".json",)) == expected

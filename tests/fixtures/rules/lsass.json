@@ -1,0 +1,2 @@
+{"id": "toy-lsass", "title": "Acceso a lsass (nunca dispara en los fixtures)", "tags": ["attack.t1003", "attack.credential-access"],
+ "detection": {"TargetImage|endswith": "\\lsass.exe"}}

@@ -1,0 +1,19 @@
+.venv/
+__pycache__/
+*.pyc
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+*.egg-info/
+
+# Datos y resultados: nunca al repositorio
+/data/
+/datasets/
+/samples/
+*.evtx
+/reports/
+/out/
+/report.json
+/report.md

@@ -1,0 +1,3 @@
+# El digest del fichero de etiquetas se calcula sobre bytes: no normalizar saltos de línea.
+*.labels.json -text
+tests/fixtures/** -text

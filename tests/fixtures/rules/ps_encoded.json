@@ -1,0 +1,2 @@
+{"id": "toy-ps-enc", "title": "PowerShell codificado", "tags": ["attack.t1059.001", "attack.execution"],
+ "detection": {"Image|endswith": "\\powershell.exe", "CommandLine|contains": "-enc"}}
