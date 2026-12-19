@@ -163,6 +163,7 @@ def test_metadatos_de_la_regla(loaded: tuple[PySigmaEngine, list[RuleInfo]]) -> 
     assert info.level == "medium"
     assert info.techniques == frozenset({"T1033"})
     assert info.tactics == frozenset({"discovery"})
+    assert info.author is None  # la regla no trae `author` (decisión 31)
     # Sin `level` en la regla, `level` es None y las etiquetas salen del campo `tags`.
     multi = next(i for i in loaded[1] if i.rule_id == MULTI_1)
     assert multi.level == "low"
@@ -630,6 +631,68 @@ def test_a_sin_motivo_propio_y_b_falla_es_error_pipeline(
     (excluded,) = engine.excluded
     assert (excluded.rule_id, excluded.reason) == (WHOAMI, ERROR_PIPELINE)
     assert excluded.detail == "B: forzado en B"
+
+
+def _sigma_error(message: str) -> Any:
+    def fake(name: str, rule: Any, added: set[str], real: Any) -> Any:
+        raise SigmaError(message)
+
+    return fake
+
+
+@pytest.mark.parametrize(
+    ("fake", "error_type", "reason"),
+    [
+        (_unsupported(NO_SOPORTADO), "Unsupported", NO_SOPORTADO),
+        (_unsupported(KEYWORDS), "Unsupported", KEYWORDS),
+        (_sigma_error("Unknown modifier 'raro'"), "SigmaError", NO_SOPORTADO),
+        (_sigma_error("otro fallo de pySigma"), "SigmaError", ERROR_PARSEO),
+    ],
+)
+def test_fallo_al_compilar_se_clasifica_con_su_motivo(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fake: Any,
+    error_type: str,
+    reason: str,
+) -> None:
+    # Un SigmaError o un Unsupported al compilar lleva su motivo propio, nunca error_pipeline.
+    engine, infos = _load_whoami(tmp_path, monkeypatch, build={VARIANT_A: fake})
+    assert [i.variants for i in infos] == [(VARIANT_B,)]
+    (failed,) = engine.variant_a_failed
+    assert (failed.error_type, failed.reason) == (error_type, reason)
+    monkeypatch.undo()
+    # Si fallan las dos, la regla se excluye con ese motivo de A, no con error_pipeline.
+    engine, infos = _load_whoami(tmp_path, monkeypatch, build={VARIANT_A: fake, VARIANT_B: fake})
+    assert infos == []
+    (excluded,) = engine.excluded
+    assert excluded.reason == reason != ERROR_PIPELINE
+
+
+@pytest.mark.parametrize(
+    ("variant", "failing"), [(VARIANT_A, _FailingPipeline), (VARIANT_B, _FailingB)]
+)
+def test_id_duplicado_no_entra_en_las_listas_de_variantes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, variant: str, failing: type[Any]
+) -> None:
+    # Dos ficheros con el mismo id y una variante rota: solo la primera por ruta queda en
+    # variant_*_failed; la segunda se excluye por id_duplicado y no entra en ninguna lista.
+    for name in ("a.yml", "b.yml"):
+        shutil.copy(SIGMA_DIR / "rules" / "windows" / "proc_whoami.yml", tmp_path / name)
+    real = pysigma_engine._pipelines
+
+    def patched() -> dict[str, list[Any]]:
+        chains: dict[str, list[Any]] = dict(real())
+        chains[variant] = [failing()]
+        return chains
+
+    monkeypatch.setattr(pysigma_engine, "_pipelines", patched)
+    engine = PySigmaEngine()
+    assert [(i.rule_id, i.source) for i in engine.load_rules(tmp_path)] == [(WHOAMI, "a.yml")]
+    failed = engine.variant_a_failed if variant == VARIANT_A else engine.variant_b_failed
+    other = engine.variant_b_failed if variant == VARIANT_A else engine.variant_a_failed
+    assert (_ids(failed), other) == ([WHOAMI], [])
+    assert [(x.source, x.reason) for x in engine.excluded] == [("b.yml", ID_DUPLICADO)]
 
 
 def test_b_no_transforma_no_entra_en_ninguna_lista(

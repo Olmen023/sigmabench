@@ -1,100 +1,116 @@
 # sigmabench
 
-[English](#english) | [Español](#espanol)
+An open benchmark harness for [Sigma](https://github.com/SigmaHQ/sigma) detection rules. Given a
+directory of rules and a set of event logs labelled by MITRE ATT&CK technique and/or tactic (for
+example EVTX-ATTACK-SAMPLES), it records which rules fire on which files and writes reproducible
+metrics as JSON and Markdown:
 
-## English
+- per technique and per tactic: detected or not, and whether any rule for it was even evaluated
+  (`rules_available`);
+- per rule: hits, firings outside the expected label (`off_target`), firings per pipeline variant,
+  and the rule's author and link (attribution required by the DRL).
 
-An open benchmark harness for [Sigma](https://github.com/SigmaHQ/sigma) rules. Given a directory
-of rules and a set of event logs labelled by MITRE ATT&CK technique and/or tactic (for example
-EVTX-ATTACK-SAMPLES), it records which rules fire on which files and produces reproducible
-metrics in JSON and Markdown:
+## Status
 
-- per technique and tactic: detected or not (and whether any rule for it was even loaded);
-- per rule: hits, and firings outside the expected label (`off_target`).
-
-`off_target` is a rough noise signal, **not** a false-positive rate: the samples are attacks, not
-benign traffic. See the limits in [docs/diseno.md](docs/diseno.md).
-
-**Status: second stage.** Implemented: label-from-path and sidecar labels, metrics, JSON/Markdown
-reports, CLI, the `RuleEngine`/`EventReader` interfaces, a real rule engine over the pySigma AST
+Version 0.1.0, not released. Implemented: labels from the sample path or from a sidecar file,
+metrics, JSON/Markdown reports (schema 2.1), the CLI, a real rule engine over the pySigma AST
 (`--engine pysigma-ast`, with the Sysmon and Windows audit pipelines) and an EVTX reader
 (`--reader evtx`). Rules the engine cannot evaluate faithfully are excluded with a reason and
 listed in the report. The defaults (`--engine toy --reader json`) are a toy evaluator over JSON
-events that only tests the pipeline and says nothing about real Sigma rules. Dependencies and
-their pinned versions are in [docs/dependencias-propuestas.md](docs/dependencias-propuestas.md).
+events: it only exercises the pipeline and says nothing about real Sigma rules.
 
-Note: EVTX-ATTACK-SAMPLES is organised by tactic and rarely has technique IDs in file names, so
-the path alone yields per-tactic metrics; per-technique metrics need a sidecar labels file
-(`<name>.labels.json`, format in [docs/diseno.md](docs/diseno.md)), which replaces the path labels
-entirely. The report is not an official result while the sidecar status is `draft`. There is no
-benign corpus, so no false-positive rate. A toy example report (fixtures only, not a real result)
-is in [docs/informe-ejemplo.md](docs/informe-ejemplo.md); a provisional, non-official report also
-exists in [docs/resultados/](docs/resultados/).
+## Installation
+
+Requires Python 3.13 and [uv](https://docs.astral.sh/uv/). Dependencies are pinned in `uv.lock`:
 
 ```
-uv run sigmabench labels --samples <samples-dir> [--labels <name>.labels.json]
-uv run sigmabench run --rules <rules-dir> --samples <samples-dir> --out <out-dir>
+uv sync --frozen
+uv run sigmabench --help
+```
 
-# Real engine and EVTX reader, with declared (unverified) input metadata:
+## Reproducible example (toy fixtures)
+
+The repository ships hand-written toy rules and JSON events under `tests/fixtures/`:
+
+```
+uv run sigmabench labels --samples tests/fixtures/samples
+uv run sigmabench run --rules tests/fixtures/rules --samples tests/fixtures/samples --out out/toy
+```
+
+`out/toy/report.json` and `out/toy/report.md` should match
+[docs/informe-ejemplo.json](docs/informe-ejemplo.json) and
+[docs/informe-ejemplo.md](docs/informe-ejemplo.md) byte for byte, except for
+`inputs.versions.python` if your Python version differs. The toy report is a format demo, not a
+result.
+
+## Example with real data
+
+You provide the rules and the samples; neither is included here. `<rules-dir>` is the root of an
+extracted SigmaHQ release (the folder that contains `rules/` and `rules-emerging-threats/`), and
+`<samples-dir>` is a checkout of EVTX-ATTACK-SAMPLES:
+
+```
 uv run sigmabench run --engine pysigma-ast --reader evtx \
-  --rules <sigma-rules-dir> --samples <evtx-samples-dir> \
+  --rules <rules-dir> --samples <samples-dir> \
   --inputs-meta meta.json --out <out-dir>
 ```
 
-`meta.json` only accepts these keys: `{"rules_release": "r2026-07-01", "rules_zip_sha256":
-"<64 hex>", "dataset_commit": "<40 hex>"}`. They are copied to the report as declared values;
-an unknown key or a bad format exits with code 2.
+`--inputs-meta` is optional. `meta.json` accepts only these keys, copied into the report as
+declared (not verified) values; an unknown key or a bad format exits with code 2:
 
-Tests: `uv run pytest`, `uv run mypy`, `uv run ruff check .`, `uv run ruff format --check .`.
-
-License: MIT. The datasets (GPL-3.0) and the SigmaHQ rules (DRL 1.1) keep their own licenses and
-are not redistributed here.
-
-## Espanol
-
-Banco de pruebas abierto para reglas [Sigma](https://github.com/SigmaHQ/sigma). Dado un
-directorio de reglas y un conjunto de logs de eventos etiquetados por técnica y/o táctica de MITRE ATT&CK (por
-ejemplo EVTX-ATTACK-SAMPLES), registra qué reglas disparan en qué ficheros y produce métricas
-reproducibles en JSON y Markdown:
-
-- por técnica y táctica: detectada o no (y si había alguna regla cargada para ella);
-- por regla: aciertos y disparos fuera de la etiqueta esperada (`off_target`).
-
-`off_target` es una señal aproximada de ruido, **no** una tasa de falsos positivos: las muestras
-son ataques, no tráfico benigno. Los límites están en [docs/diseno.md](docs/diseno.md).
-
-**Estado: segundo tramo.** Implementado: etiquetado por ruta y por fichero lateral, métricas,
-informes JSON/Markdown, CLI, interfaces `RuleEngine`/`EventReader`, un motor real sobre el AST de
-pySigma (`--engine pysigma-ast`, con los pipelines de Sysmon y de auditoría de Windows) y un lector
-EVTX (`--reader evtx`). Las reglas que el motor no sabe evaluar con fidelidad se excluyen con
-motivo y se listan en el informe. Los valores por defecto (`--engine toy --reader json`) son un
-evaluador de juguete sobre eventos JSON que solo prueba la tubería y no dice nada sobre reglas
-Sigma reales. Las dependencias y sus versiones fijadas están en
-[docs/dependencias-propuestas.md](docs/dependencias-propuestas.md).
-
-Nota: EVTX-ATTACK-SAMPLES se organiza por táctica y casi no lleva IDs de técnica en los nombres,
-así que la ruta sola da métricas por táctica; para las de técnica hace falta un fichero lateral
-(`<algo>.labels.json`, formato en [docs/diseno.md](docs/diseno.md)) que sustituye por completo a las
-etiquetas por ruta. Mientras su estado sea `draft` el informe no es un resultado oficial. No hay
-corpus benigno, así que no hay tasa de falsos positivos. Un informe de ejemplo de juguete (solo
-fixtures, no es un resultado real) está en [docs/informe-ejemplo.md](docs/informe-ejemplo.md); en
-[docs/resultados/](docs/resultados/) hay además un informe provisional, no oficial.
-
-```
-uv run sigmabench labels --samples <dir-muestras> [--labels <algo>.labels.json]
-uv run sigmabench run --rules <dir-reglas> --samples <dir-muestras> --out <dir-salida>
-
-# Motor real y lector EVTX, con metadatos de entrada declarados (no verificados):
-uv run sigmabench run --engine pysigma-ast --reader evtx \
-  --rules <dir-reglas-sigma> --samples <dir-muestras-evtx> \
-  --inputs-meta meta.json --out <dir-salida>
+```json
+{
+  "rules_release": "r2026-07-01",
+  "rules_zip_sha256": "5725c91b5813587ad6a4b0b8e0233fa44348b1595f818d8b7fd39d6033385085",
+  "rules_commit": "552f3fee420ef232a8e5790c4fae591847e32347",
+  "dataset_commit": "4ceed2f4706daf601c212a8f91c113dd85349a2c"
+}
 ```
 
-`meta.json` solo admite estas claves: `{"rules_release": "r2026-07-01", "rules_zip_sha256":
-"<64 hex>", "dataset_commit": "<40 hex>"}`. Pasan al informe como valores declarados; una clave
-desconocida o un formato inválido terminan con código 2.
+With `rules_commit`, every rule cited in the report links to its file in the SigmaHQ repository
+at that commit; without it, only the relative path is given. Per-technique metrics need a sidecar
+labels file (`--labels <name>.labels.json`); see [labels/](labels/README.md).
 
-Pruebas: `uv run pytest`, `uv run mypy`, `uv run ruff check .`, `uv run ruff format --check .`.
+## What it measures and what it does not
 
-Licencia: MIT. Los conjuntos de datos (GPL-3.0) y las reglas de SigmaHQ (DRL 1.1) conservan su
-licencia y no se redistribuyen aquí.
+- Detection per technique and per tactic, on labelled attack samples only.
+- `off_target` is a firing on a sample whose label does not match the rule. It is a rough noise
+  or overlap signal, **not** a false positive: the samples are attacks, and one attack can
+  exercise several techniques.
+- There is no false-positive rate and no precision: there is no benign corpus
+  (`inputs.benign_corpus` is always `null`).
+- A report is not official while its labels come from the path alone or from a `draft` sidecar.
+
+A provisional, non-official real report (per tactic, without a sidecar) is kept in
+[docs/resultados/](docs/resultados/); it is not a benchmark result.
+
+## Attribution and licenses
+
+- Code: MIT ([LICENSE](LICENSE)).
+- Sigma rules: SigmaHQ, under the
+  [Detection Rule License (DRL) 1.1](https://github.com/SigmaHQ/Detection-Rule-License). They are
+  not redistributed. Reports cite each rule's id, title, relative path, `author` field (as
+  required by the DRL, with any e-mail address removed) and, if `rules_commit` is declared, a
+  link pinned to that commit, where the full original `author` field can be read. With
+  `rules_commit`, `--rules` must be the release root or the run exits with code 2.
+- Samples: EVTX-ATTACK-SAMPLES, GPL-3.0, commit `4ceed2f4706daf601c212a8f91c113dd85349a2c`. Not
+  redistributed; reports contain only relative paths and counts, never event content.
+- `labels/`: MIT, like the code (covered by [LICENSE](LICENSE)). The sidecar and its evidence
+  notes are original work: technique IDs per relative path plus short paraphrases. They contain
+  no events and no text copied from the dataset.
+
+## Security note
+
+sigmabench parses untrusted input: EVTX files (through the `evtx` Rust parser) and Sigma YAML
+rules (through pySigma and `yaml.safe_load`). Samples are only parsed, never executed. Even so,
+run it on data you obtained from a source you trust, preferably in an isolated environment, and
+treat malware sample collections as hostile. Report security problems privately (GitHub private
+vulnerability reporting, once the repository is public), not in a public issue.
+
+## Documentation (Spanish)
+
+- [docs/diseno.md](docs/diseno.md): design, metrics, report schema and limits.
+- [docs/decisiones.md](docs/decisiones.md): decisions and open questions.
+- [docs/dependencias.md](docs/dependencias.md): pinned dependencies, rules and data sources.
+- [labels/README.md](labels/README.md): technique labels sidecar.
+- [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).

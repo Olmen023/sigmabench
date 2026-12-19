@@ -49,7 +49,7 @@ from sigma.processing.pipeline import ProcessingPipeline
 from sigma.rule import SigmaRule
 
 from sigmabench.labeling import labels_from_sigma_tags
-from sigmabench.models import Event, ExcludedRule, RuleInfo, VariantFailure
+from sigmabench.models import Event, ExcludedRule, RuleInfo, VariantFailure, clean_author
 from sigmabench.sigma_eval import (
     NO_SOPORTADO,
     Predicate,
@@ -110,6 +110,14 @@ class _Group:
 def _brief(exc: BaseException) -> str:
     first = (str(exc).strip().splitlines() or [""])[0]
     return f"{type(exc).__name__}: {_PATH_LIKE.sub('<ruta>', first)[:160]}"
+
+
+def _author(item: Any) -> tuple[str | None, bool]:
+    """Campo `author` sin correos (decisiones 31 y 34) y si se quitó alguno."""
+    value = getattr(item, "author", None)
+    if isinstance(value, (list, tuple)):  # algún YAML trae `author` como lista
+        value = ", ".join(str(v) for v in value)
+    return clean_author(None if value is None else str(value))
 
 
 def _classify(exc: BaseException) -> tuple[str, str]:
@@ -235,7 +243,9 @@ class PySigmaEngine:
                 self._exclude(rel, rel, ERROR_PARSEO, detail)
             for f in collection.filters:
                 label = str(f.id) if f.id is not None else rel
-                self._exclude(label, rel, FILTRO, "documento de filtro, no es una regla")
+                self._exclude(
+                    label, rel, FILTRO, "documento de filtro, no es una regla", _author(f)
+                )
             for rule in rules:
                 self._load_rule(rule, rel, pipelines, seen, infos)
         for group in self._groups.values():
@@ -244,8 +254,15 @@ class PySigmaEngine:
         self.variant_b_failed.sort(key=lambda f: f.rule_id)
         return infos
 
-    def _exclude(self, rule_id: str, source: str, reason: str, detail: str = "") -> None:
-        self.excluded.append(ExcludedRule(rule_id, source, reason, detail))
+    def _exclude(
+        self,
+        rule_id: str,
+        source: str,
+        reason: str,
+        detail: str = "",
+        author: tuple[str | None, bool] = (None, False),
+    ) -> None:
+        self.excluded.append(ExcludedRule(rule_id, source, reason, detail, *author))
 
     def _load_rule(
         self,
@@ -257,26 +274,27 @@ class PySigmaEngine:
     ) -> None:
         rid = str(rule.id) if rule.id is not None else None
         label = rid or rel
+        author = _author(rule)
         if isinstance(rule, SigmaCorrelationRule):
-            self._exclude(label, rel, CORRELACION_AGREGACION, "regla de correlación")
+            self._exclude(label, rel, CORRELACION_AGREGACION, "regla de correlación", author)
             return
         product = (rule.logsource.product or "").lower()
         if product and product != "windows":
-            self._exclude(label, rel, PRODUCTO_NO_WINDOWS, f"producto {product}")
+            self._exclude(label, rel, PRODUCTO_NO_WINDOWS, f"producto {product}", author)
             return
         status = rule.status.name.lower() if rule.status is not None else None
         if status in ("deprecated", "unsupported"):
-            self._exclude(label, rel, f"status_{status}", "")
+            self._exclude(label, rel, f"status_{status}", "", author)
             return
         if rule.errors:
             reason, detail = _classify(rule.errors[0])
-            self._exclude(label, rel, reason, detail)
+            self._exclude(label, rel, reason, detail, author)
             return
         if not product:
-            self._exclude(label, rel, PRODUCTO_NO_WINDOWS, "producto ausente")
+            self._exclude(label, rel, PRODUCTO_NO_WINDOWS, "producto ausente", author)
             return
         if rid is None:
-            self._exclude(label, rel, SIN_ID, "la regla no tiene id")
+            self._exclude(label, rel, SIN_ID, "la regla no tiene id", author)
             return
         variants, failures = self._variants(rule, pipelines)
         if not variants:
@@ -284,17 +302,17 @@ class PySigmaEngine:
             # error_pipeline; si no falló ninguna, ningún pipeline mapeó el logsource.
             a = failures.get(VARIANT_A)
             if a is not None and a.reason != ERROR_PIPELINE:
-                self._exclude(rid, rel, a.reason, a.detail)
+                self._exclude(rid, rel, a.reason, a.detail, author)
             elif failures:
                 detail = "; ".join(f"{n}: {f.detail}" for n, f in failures.items())
-                self._exclude(rid, rel, ERROR_PIPELINE, detail)
+                self._exclude(rid, rel, ERROR_PIPELINE, detail, author)
             else:
                 self._exclude(
-                    rid, rel, LOGSOURCE_SIN_MAPEO, "ningún pipeline añade Channel/EventID"
+                    rid, rel, LOGSOURCE_SIN_MAPEO, "ningún pipeline añade Channel/EventID", author
                 )
             return
         if rid in seen:
-            self._exclude(rid, rel, ID_DUPLICADO, f"ya usado por {seen[rid]}")
+            self._exclude(rid, rel, ID_DUPLICADO, f"ya usado por {seen[rid]}", author)
             return
         seen[rid] = rel
         # Decisiones 28 y 29: evaluada con la otra variante, en modo degradado y visible.
@@ -317,6 +335,8 @@ class PySigmaEngine:
                 level=rule.level.name.lower() if rule.level is not None else None,
                 origin=rel.split("/", 1)[0] if "/" in rel else ".",
                 variants=tuple(v.name for v in variants),
+                author=author[0],
+                author_email_omitted=author[1],
             )
         )
         if any(v.name == VARIANT_B for v in variants):

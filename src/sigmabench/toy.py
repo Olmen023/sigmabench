@@ -7,7 +7,7 @@ dependencias. Los resultados de este motor no dicen nada sobre reglas Sigma real
 Formato de regla (JSON, un fichero = una regla):
 
     {"id": "toy-1", "title": "...", "tags": ["attack.t1059.001", "attack.execution"],
-     "status": "test", "level": "medium",
+     "status": "test", "level": "medium", "author": "...",
      "detection": {"Image|endswith": "\\\\powershell.exe", "EventID": [1, 4688]}}
 
 Todos los campos de `detection` deben cumplirse (AND); una lista significa "alguno de" (OR).
@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from sigmabench.labeling import labels_from_sigma_tags
-from sigmabench.models import Event, RuleInfo
+from sigmabench.models import Event, RuleInfo, clean_author
 
 
 def _opt_str(value: Any) -> str | None:
@@ -83,6 +83,7 @@ class ToyRuleEngine:
             if not isinstance(data, dict) or not isinstance(data.get("detection"), dict):
                 raise ValueError(f"{p.name}: se esperaba un objeto con 'detection' como objeto")
             techniques, tactics = labels_from_sigma_tags(data.get("tags", []))
+            author, email_omitted = clean_author(_opt_str(data.get("author")))
             info = RuleInfo(
                 rule_id=str(data["id"]),
                 title=str(data.get("title", data["id"])),
@@ -91,6 +92,8 @@ class ToyRuleEngine:
                 source=p.relative_to(root).as_posix(),
                 status=_opt_str(data.get("status")),
                 level=_opt_str(data.get("level")),
+                author=author,
+                author_email_omitted=email_omitted,
             )
             self._rules.append(_ToyRule(info, data["detection"]))
         ids = [r.info.rule_id for r in self._rules]

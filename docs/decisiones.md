@@ -118,7 +118,7 @@
 23. **`--inputs-meta <json>` opcional** con lista blanca: `rules_release`, `rules_zip_sha256`
     (64 hex), `dataset_commit` (40 hex). Clave desconocida o formato inválido -> salida 2; si hay
     sidecar y su commit difiere -> salida 2. Son valores declarados, no verificados; lo verificado
-    sigue siendo `rules_digest_sha256`.
+    sigue siendo `rules_digest_sha256`. (Ampliada por la 31 con `rules_commit`.)
 24. **Un solo proceso con prefiltro por logsource**: la condición de `Channel`/`EventID` de cada
     grupo se evalúa una vez por evento y solo se recorren las reglas de ese grupo; los regex se
     compilan al cargar. Un test compara contra la evaluación sin prefiltro. Progreso por stderr y
@@ -168,9 +168,76 @@
     sale `error: falta <módulo> (instala las dependencias: uv sync)` por stderr, con código 2.
     Cualquier otro `ImportError` se relanza para no tapar errores propios.
 
+## Decisiones del 2026-12-19 (tramo 3: atribución y publicabilidad)
+
+31. **Atribución DRL 1.1.** El zip de la release no trae el texto de la licencia; se leyó en el
+    repositorio público `SigmaHQ/Detection-Rule-License`. Al usar las reglas sobre datos, los
+    mensajes basados en sus coincidencias deben conservar el autor (campo `author`). Por eso:
+    - Toda regla citada en el informe (las que disparan, las de variante fallida y las excluidas
+      del JSON) lleva `author` tal como lo entrega pySigma, o `null` si la regla no lo trae.
+      pySigma quita los caracteres de control, así que el escape de saltos de línea se prueba con
+      una prueba unitaria.
+    - También lleva un enlace a su ruta en la release, fijado por commit:
+      `https://github.com/SigmaHQ/sigma/blob/<rules_commit>/<ruta codificada>`.
+    - `rules_commit` (40 hex) entra en la lista blanca de `--inputs-meta`. Sin él no hay enlace,
+      solo la ruta relativa. El tag `r2026-07-01` apunta al commit
+      `552f3fee420ef232a8e5790c4fae591847e32347` (comprobado en la API pública de GitHub; coincide
+      con el `version.txt` del zip).
+    - En el Markdown se escapan `|` y los saltos de línea.
+    - Sube el esquema a 2.1, porque el cambio es aditivo.
+    - Estos nombres de autor son atribución exigida por la licencia: es una excepción explícita a
+      la regla «sin nombres de personas» del repositorio. Cubre nombres y alias, nunca correos
+      (decisión 34).
+32. **Mínimo para que sea publicable (sin publicar).**
+    - README principal en inglés, con enlaces a los docs en español, ejemplo reproducible con los
+      fixtures, sección de atribuciones (DRL, GPL-3.0 del conjunto con su commit, licencia de
+      `labels/`) y una nota de seguridad: la herramienta parsea EVTX y YAML no confiables.
+    - CONTRIBUTING y CHANGELOG 0.1.0 breves.
+    - `pyproject` con `license = "MIT"` (SPDX) y `license-files`, más los classifiers. Sin
+      `[project.urls]` hasta que el nombre del repositorio sea definitivo.
+    - `scripts/check.ps1` y `scripts/check.sh` como CI local. `.github/workflows/ci.yml` llama a
+      esos scripts, con matriz ubuntu/windows, `permissions: contents: read`, acciones fijadas por
+      SHA y versión de uv fijada.
+    - Verificar `uv build` (contenido del sdist y la rueda) e instalarlo en un entorno limpio para
+      ejecutar el ejemplo de juguete.
+    - `docs/dependencias-propuestas.md` pasa a `docs/dependencias.md` (hecho).
+    - Las etiquetas de `labels/` se publican con licencia MIT, igual que el código: son trabajo
+      propio que solo cita rutas del conjunto, sin copiar sus eventos.
+    - El SHA de las acciones del CI queda como `TODO` en el workflow, porque sin red no se puede
+      consultar; hay que fijarlo antes del primer push.
+33. **Contenido de eventos en `labels/evtx-attack-samples.evidencia.md`.** Se revisa para quitar
+    usuarios, equipos o textos del conjunto (GPL-3.0) que no hagan falta, dejando solo el campo y
+    un valor mínimo o una paráfrasis.
+
+## Decisiones del 2026-12-19 (tramo 3: revisión y datos personales)
+
+34. **Sin correos en los informes.** Regla del mantenedor: no se publica ningún dato personal.
+    Esto anula la propuesta de conservar `author` íntegro. La excepción de atribución cubre
+    nombres y alias de autores, nunca correos. Los correos se eliminan al cargar la regla
+    (`clean_author`) y no se conserva el original en ningún campo. Para quitarlos se aplica la
+    regex `(?:mailto:)?<?[\w.+-]+@[\w-]+(?:\.[\w-]+)+>?`, que no toca un «@alias» suelto.
+    Después se borran los paréntesis vacíos, se normalizan espacios y comas, y «(@alias)» queda
+    como «@alias». Si el campo queda vacío, el autor es `null` en el JSON y «-» en el Markdown.
+    El booleano `author_email_omitted` indica si se quitó algo. La atribución que pide la
+    DRL 1.1 la completa el enlace fijado por commit, que lleva al campo íntegro en SigmaHQ.
+    En r2026-07-01 había 3 reglas afectadas. Una prueba impide que los informes de `docs/`
+    lleven correos; los nombres de fichero `.evtx` del conjunto no cuentan. El historial no
+    tenía correos de terceros: en `ca6488b` el informe aún no llevaba `author`.
+35. **Menores de la revisión Opus del tramo 3.**
+    - Con `rules_commit` y un motor real, `--rules` tiene que ser la raíz de la release: rutas que
+      empiezan por `rules/` o `rules-*/`, pero no por `rules*/rules*/`. Si no, salida 2.
+    - El CI fija Python 3.13 en `setup-uv`, ejecuta `push` solo en `main` y tiene
+      `timeout-minutes: 20`.
+    - En las celdas del Markdown se escapa `\` antes que `|`.
+    - Queda pendiente cotejar `rules_commit` con `<rules>/version.txt`: antes hay que confirmar su
+      formato, porque un código 2 falso bloquearía usos legítimos.
+
 ## Dudas abiertas
 
-- Si DRL 1.1 exige citar al autor de cada regla en un informe publicado (comprobar antes de
-  publicar el informe provisional).
+- El autor de los commits locales lleva un correo personal: hay que decidir antes del primer push
+  si se reescribe con la dirección `noreply` de GitHub.
+- Nombre público: ya existe un repositorio GitHub `sigmabench` de otro autor (benchmark de
+  generación de reglas Sigma con LLM); en PyPI está libre. Lo decide el mantenedor.
 - Firma del borrador del sidecar de técnicas por el mantenedor.
-- Nombre del repositorio público.
+- Cotejar `rules_commit` con `version.txt` (decisión 35).
+- Fijar por SHA `actions/checkout` y `astral-sh/setup-uv` en `.github/workflows/ci.yml` (requiere red).

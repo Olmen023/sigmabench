@@ -13,3 +13,6 @@ Uso:
 
 Con tecnicas, la comparacion de esas muestras es solo por tecnica, asi que las cifras por tactica no son
 comparables con las del informe provisional. El conjunto de datos (GPL-3.0) no se incluye en el repositorio.
+
+Licencia: MIT, como el codigo (fichero `LICENSE` de la raiz). Ambos ficheros son trabajo propio: rutas
+relativas, IDs de tecnica y parafrasis breves, sin eventos ni texto copiado del conjunto.

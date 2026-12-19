@@ -1,0 +1,39 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Solo lectura del repositorio (decisión 32).
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      # TODO: fijar SHA — sustituir por el SHA de commit de actions/checkout v4 (versión prevista
+      # v4.x), con la versión en un comentario: `actions/checkout@<sha40> # v4.x.y`.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # TODO: fijar SHA — sustituir por el SHA de commit de astral-sh/setup-uv v6 (versión
+      # prevista v6.x), con la versión en un comentario: `astral-sh/setup-uv@<sha40> # v6.x.y`.
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.6"
+          python-version: "3.13"
+
+      - name: Instalar dependencias (uv.lock, sin resolver)
+        run: uv sync --frozen
+
+      - name: Comprobaciones (pytest, mypy, ruff check, ruff format --check)
+        shell: bash
+        run: bash scripts/check.sh

@@ -5,3 +5,6 @@ tests/fixtures/** -text
 # Informes versionados: LF tras el checkout, idénticos byte a byte a lo que escribe la CLI.
 docs/resultados/** text eol=lf
 docs/informe-ejemplo.* text eol=lf
+
+# Scripts de bash con LF también en Windows (el CI los ejecuta con `shell: bash`).
+*.sh text eol=lf

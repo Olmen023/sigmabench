@@ -1,10 +1,11 @@
 # Diseño de sigmabench
 
-Estado: segundo tramo. Además del esqueleto y del evaluador de juguete, están integrados el motor
+Estado: tercer tramo. Además del esqueleto y del evaluador de juguete, están integrados el motor
 real `pysigma-ast` (evaluador propio sobre el AST de condiciones de pySigma, con los pipelines
 `pysigma-pipeline-sysmon` y `pysigma-pipeline-windows`; no se usa el backend SQLite) y el lector
 real `evtx` (`evtx` 0.15.0, solo en rueda binaria). Los valores por defecto de la CLI siguen
-siendo `toy`/`json`. Ver `dependencias-propuestas.md` y las decisiones 16–28.
+siendo `toy`/`json`. El tercer tramo añade la atribución DRL por regla (decisión 31). Ver
+`dependencias.md` y las decisiones 16–33.
 
 ## Objetivo
 
@@ -30,7 +31,7 @@ muestras + etiquetas -> [lector] -> eventos (dicts) -> [motor] -> reglas dispara
 |---|---|---|
 | `labeling.py` | Descubre muestras y deduce etiquetas de la ruta; lee el fichero lateral; interpreta las etiquetas `attack.*` de las reglas; compara etiqueta de regla con etiqueta de muestra. | ninguna |
 | `interfaces.py` | `RuleEngine` y `EventReader` (Protocol), más los opcionales `CountsSkipped`, `ReportsExclusions`, `ReportsVariantHits` y `ReportsVariantFailures`. | ninguna |
-| `models.py` | `Sample`, `RuleInfo`, `ExcludedRule`, `Event`. | ninguna |
+| `models.py` | `Sample`, `RuleInfo`, `ExcludedRule`, `VariantFailure`, `Event`. | ninguna |
 | `runner.py` | Aplica lector y motor a cada muestra; un fichero ilegible queda con `error` y no aborta. Recoge registros saltados y disparos por variante; avisa del progreso. | ninguna |
 | `metrics.py` | Calcula las métricas por etiqueta y por regla, el desglose por origen/status/level y los registros saltados. | ninguna |
 | `report.py` | Construye el informe (dict), lo serializa a JSON y a Markdown; huellas SHA-256; atribución. | ninguna |
@@ -50,11 +51,12 @@ sigmabench run --engine pysigma-ast --reader evtx --rules <reglas> --samples <co
     [--labels <algo>.labels.json] [--inputs-meta <meta.json>] --out <dir>
 ```
 
-- `--inputs-meta` (decisión 23): objeto JSON con lista blanca `rules_release` (nombre corto,
-  `[A-Za-z0-9._-]`), `rules_zip_sha256` (64 hex) y `dataset_commit` (40 hex). Clave desconocida,
-  valor que no sea texto o formato inválido -> salida 2. Si hay sidecar y su commit difiere del
-  declarado -> salida 2. Son valores **declarados, no verificados** (van en
-  `inputs.declared_meta`); lo verificado sigue siendo `rules_digest_sha256`.
+- `--inputs-meta` (decisiones 23 y 31): objeto JSON con lista blanca `rules_release` (nombre
+  corto, `[A-Za-z0-9._-]`), `rules_zip_sha256` (64 hex), `rules_commit` (40 hex: commit de
+  SigmaHQ al que apunta la release) y `dataset_commit` (40 hex). Clave desconocida, valor que no
+  sea texto o formato inválido -> salida 2. Si hay sidecar y su commit difiere del declarado ->
+  salida 2. Son valores **declarados, no verificados** (van en `inputs.declared_meta`); lo
+  verificado sigue siendo `rules_digest_sha256`.
 - Progreso por stderr (`cargando reglas...`, `reglas evaluadas: N; excluidas: M` y
   `[i/n] ruta` por muestra); stdout queda para el informe o el aviso final.
 
@@ -250,16 +252,45 @@ el campo).
   (GPL-3.0). En el JSON la atribución va en `limitations`; en el Markdown sale una sola vez, en
   la sección «Atribución», y no se repite en «Límites».
 
-## Formato del informe JSON (`schema_version` "2.0")
+### Atribución por regla (decisión 31)
+
+La DRL 1.1 exige conservar el autor de la regla en los mensajes basados en sus coincidencias. Por
+eso toda regla citada en el JSON lleva `author` y `url`: las de `rules[]` (evaluadas, disparen o
+no), las de `inputs.rules_variant_a_failed.rules`/`rules_variant_b_failed.rules` y las de
+`inputs.rules_excluded.rules`.
+
+- `author` es el campo `author` de la regla tal como lo entrega pySigma **sin correos**
+  (decisión 34: se quitan al cargar la regla, no se guarda el original y quedan nombres y alias),
+  o `null` si la regla no lo trae, si no se pudo leer o si solo tenía un correo.
+  `author_email_omitted` (booleano) dice si se quitó algún correo; el campo íntegro se consulta
+  en el enlace. Si el YAML trae `author` como lista, se une con «, ». pySigma limpia los
+  caracteres de control, así que con `pysigma-ast` un salto de línea del YAML no llega; el motor
+  de juguete sí lo conserva en el JSON (en el Markdown pasa a espacio).
+- `url` = `https://github.com/SigmaHQ/sigma/blob/<rules_commit>/<ruta codificada>`, con la ruta
+  relativa al directorio `--rules` codificada como URL (`quote`, conservando `/`). Supone que
+  `--rules` es la raíz de la release (la carpeta que contiene `rules/` y
+  `rules-emerging-threats/`). Solo existe si `--inputs-meta` declara `rules_commit`; si no, es
+  `null` y queda la ruta relativa (`source`). Con el motor de juguete es siempre `null`. Con
+  `rules_commit` declarado y un motor real, toda ruta debe empezar por `rules/` o `rules-*/` (y
+  no por `rules*/rules*/`, que indica un nivel de más); si no, salida 2.
+- En el Markdown, la tabla «Por regla» de un motor real añade las columnas «Autor» y «Fichero»
+  (la ruta, enlazada si hay `url`). En las celdas se escapan `\` y `|`, y los saltos de línea
+  pasan a espacio. El JSON guarda el autor ya saneado, sin más cambios.
+- Estos nombres de autor son atribución exigida por la licencia: es la única excepción a la regla
+  «sin nombres de personas» del repositorio.
+
+## Formato del informe JSON (`schema_version` "2.1")
 
 Salida determinista: claves ordenadas, sin marcas de tiempo, ni rutas absolutas (tampoco en los
 textos de error) y siempre con saltos de línea LF (también en Windows), así que la misma entrada
 da el mismo fichero byte a byte en Windows y en Linux. Los ficheros se
 ordenan por su ruta relativa en texto POSIX, igual en Windows y en Linux.
 
+Ejemplo del motor de juguete (sin atribución ni enlaces; más abajo, lo que añade un motor real):
+
 ```json
 {
-  "schema_version": "2.0",
+  "schema_version": "2.1",
   "tool": {"name": "sigmabench", "version": "0.1.0"},
   "engine": "toy",
   "reader": "json",
@@ -298,7 +329,8 @@ ordenan por su ruta relativa en texto POSIX, igual en Windows y en Linux.
      "samples_detected": 0, "detected": false, "rules_available": 0, "detecting_rules": []}
   ],
   "rules": [
-    {"rule_id": "toy-whoami", "title": "whoami", "origin": null, "status": null, "level": null,
+    {"rule_id": "toy-whoami", "title": "whoami", "source": "whoami.json", "author": null,
+     "author_email_omitted": false, "url": null, "origin": null, "status": null, "level": null,
      "hits": 1, "off_target": 1, "unscored": 1, "fired_samples": 3,
      "off_target_opportunities": 3, "off_target_rate": 0.3333, "variants": null}
   ],
@@ -311,9 +343,40 @@ ordenan por su ruta relativa en texto POSIX, igual en Windows y en Linux.
 }
 ```
 
-Con `pysigma-ast`, `inputs.rules_excluded` es
-`{"count": N, "by_reason": {"motivo": n}, "rules": [{"rule_id", "source", "reason"}]}`, ordenada
-por ruta relativa; solo ids y rutas relativas, sin el detalle del error. `rules_count` cuenta
+Con `pysigma-ast` y `rules_commit` declarado, una regla de `rules[]` y las listas de `inputs`
+quedan así (valores ilustrativos; `<commit>` son los 40 hex declarados):
+
+```json
+{
+  "rules": [
+    {"rule_id": "<uuid>", "title": "Ejemplo", "source": "rules/windows/ejemplo regla.yml",
+     "author": "Autor de la regla", "author_email_omitted": false, "url":
+     "https://github.com/SigmaHQ/sigma/blob/<commit>/rules/windows/ejemplo%20regla.yml",
+     "origin": "rules", "status": "test", "level": "high", "hits": 1, "off_target": 0,
+     "unscored": 0, "fired_samples": 1, "off_target_opportunities": 9, "off_target_rate": 0.0,
+     "variants": {"A": {"samples": 1, "events": 2}, "B": null}}
+  ],
+  "inputs": {
+    "rules_excluded": {"count": 1, "by_reason": {"keywords": 1}, "rules": [
+      {"rule_id": "<uuid>", "source": "rules/windows/otra.yml", "reason": "keywords",
+       "author": null, "author_email_omitted": false,
+       "url": "https://github.com/SigmaHQ/sigma/blob/<commit>/rules/windows/otra.yml"}
+    ]},
+    "rules_variant_b_failed": {"count": 1, "by_reason": {"error_pipeline": 1},
+      "rule_ids": ["<uuid>"], "rules": [
+      {"rule_id": "<uuid>", "error_type": "SigmaTransformationError", "reason": "error_pipeline",
+       "source": "rules/windows/tercera.yml", "author": "@alias", "author_email_omitted": true,
+       "url": "https://github.com/SigmaHQ/sigma/blob/<commit>/rules/windows/tercera.yml"}
+    ]},
+    "declared_meta": {"rules_commit": "<commit>", "rules_release": "r2026-07-01"}
+  }
+}
+```
+
+`inputs.rules_excluded` es
+`{"count": N, "by_reason": {"motivo": n}, "rules": [{"rule_id", "source", "reason", "author",
+"author_email_omitted", "url"}]}`, ordenada por ruta relativa; solo ids, rutas relativas y atribución, sin el detalle del
+error. `rules_count` cuenta
 solo las evaluadas. Motivos: `producto_no_windows`, `error_parseo`, `filtro` (documento de filtro
 de Sigma, no es una regla), `correlacion_agregacion`, `status_deprecated`, `status_unsupported`,
 `sin_id`, `id_duplicado`, `logsource_sin_mapeo`, `error_pipeline` (no queda ninguna variante
@@ -322,11 +385,13 @@ evaluable y al menos una falló con error de pipeline, o A no tiene motivo propi
 
 `inputs.rules_variant_a_failed` e `inputs.rules_variant_b_failed` tienen el mismo formato:
 `{"count": N, "by_reason": {"motivo": n}, "rule_ids": [...], "rules": [{"rule_id",
-"error_type", "reason"}]}`, ordenados por id. Son reglas que sí se evalúan, pero solo con la otra
-variante (A falló: solo B; B falló: solo A). Es un modo degradado visible, no una exclusión.
-`rule_ids` se conserva de la decisión 28; `by_reason` y `rules` son añadidos (decisión 29). El
-detalle del error no va al informe, porque puede citar campos o valores de la regla. En el
-Markdown, la línea de A lista los ids; la de B, solo el recuento por motivo.
+"error_type", "reason", "source", "author", "author_email_omitted", "url"}]}`, ordenados por id. Son reglas que sí se
+evalúan, pero solo con la otra variante (A falló: solo B; B falló: solo A). Es un modo degradado
+visible, no una exclusión. `rule_ids` se conserva de la decisión 28; `by_reason` y `rules` son
+añadidos (decisión 29); `source`, `author`, `author_email_omitted` y `url` salen de la regla evaluada con ese id (`null`
+si no figura en `rules[]`). El detalle del error no va al informe, porque puede citar campos o
+valores de la regla. En el Markdown, la línea de A lista los ids; la de B, solo el recuento por
+motivo.
 
 La versión 2.0 renombra `scorable_samples` a `off_target_opportunities` (con otro significado),
 añade `samples_errored` por etiqueta, `status`/`level` por regla y las claves nuevas de `inputs`.
@@ -334,14 +399,20 @@ Las claves del motor real (`inputs.versions`, `inputs.rules_excluded`,
 `inputs.rules_variant_a_failed`, `inputs.rules_variant_b_failed`, `inputs.declared_meta`,
 `summary.records_skipped`, `summary.samples_partial`, `summary.rules_breakdown`,
 `rules[].origin`, `rules[].variants`, `samples[].records_skipped`) y `inputs.tactic_equivalences`
-(decisión 26) son añadidos: el esquema sigue en 2.0.
+(decisión 26) se añadieron sin cambiar la versión.
+
+La versión 2.1 (decisiones 31 y 34) es aditiva: `source`, `author`, `author_email_omitted` y
+`url` en `rules[]`; `author`, `author_email_omitted` y `url` en `inputs.rules_excluded.rules[]`;
+`source`, `author`, `author_email_omitted` y `url` en `inputs.rules_variant_*_failed.rules[]`; y
+`rules_commit` admitido en `inputs.declared_meta`. Un
+lector del esquema 2.0 puede leer un informe 2.1 ignorando esas claves.
 
 Reglas de compatibilidad: añadir claves no cambia la versión; quitar o cambiar el significado de
 una clave sube la versión mayor. Las tasas son `null` cuando el denominador es 0.
 `rules_digest_sha256` cubre los sufijos `.json`, `.yml` y `.yaml` del directorio de reglas.
 
 El informe Markdown contiene el mismo contenido en tablas, más la sección de límites (y, con un
-motor real, la de atribución). La tabla
+motor real, la de atribución y las columnas «Autor» y «Fichero»). La tabla
 por regla solo lista las reglas que disparan en alguna muestra (todas van en el JSON), y las
 excluidas solo aparecen como recuento por motivo. Con un motor real y sin un fichero de
 etiquetas `frozen`, el Markdown empieza con `# Informe sigmabench — PROVISIONAL / NO OFICIAL` y
@@ -368,4 +439,5 @@ repetirla y comparar los dos JSON y los dos Markdown byte a byte (decisión 24).
 
 ## Fuera de alcance de este tramo
 
-Congelación del sidecar de técnicas, corpus benigno, comparación entre ejecuciones, CI.
+Congelación del sidecar de técnicas, corpus benigno, comparación entre ejecuciones y publicación
+(el CI de `.github/workflows/ci.yml` existe, pero sus acciones aún no están fijadas por SHA).

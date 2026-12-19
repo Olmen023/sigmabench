@@ -117,6 +117,8 @@
   "reader": "json",
   "rules": [
     {
+      "author": null,
+      "author_email_omitted": false,
       "fired_samples": 1,
       "hits": 1,
       "level": null,
@@ -125,12 +127,16 @@
       "off_target_rate": 0.0,
       "origin": null,
       "rule_id": "toy-clearlog",
+      "source": "clear_log.json",
       "status": null,
       "title": "Borrado del log de seguridad",
       "unscored": 0,
+      "url": null,
       "variants": null
     },
     {
+      "author": null,
+      "author_email_omitted": false,
       "fired_samples": 0,
       "hits": 0,
       "level": null,
@@ -139,12 +145,16 @@
       "off_target_rate": 0.0,
       "origin": null,
       "rule_id": "toy-lsass",
+      "source": "lsass.json",
       "status": null,
       "title": "Acceso a lsass (nunca dispara en los fixtures)",
       "unscored": 0,
+      "url": null,
       "variants": null
     },
     {
+      "author": null,
+      "author_email_omitted": false,
       "fired_samples": 1,
       "hits": 1,
       "level": null,
@@ -153,12 +163,16 @@
       "off_target_rate": 0.0,
       "origin": null,
       "rule_id": "toy-ps-enc",
+      "source": "ps_encoded.json",
       "status": null,
       "title": "PowerShell codificado",
       "unscored": 0,
+      "url": null,
       "variants": null
     },
     {
+      "author": null,
+      "author_email_omitted": false,
       "fired_samples": 3,
       "hits": 1,
       "level": null,
@@ -167,9 +181,11 @@
       "off_target_rate": 0.3333,
       "origin": null,
       "rule_id": "toy-whoami",
+      "source": "whoami.json",
       "status": null,
       "title": "whoami",
       "unscored": 1,
+      "url": null,
       "variants": null
     }
   ],
@@ -252,7 +268,7 @@
       "techniques": []
     }
   ],
-  "schema_version": "2.0",
+  "schema_version": "2.1",
   "summary": {
     "records_skipped": 0,
     "rules_breakdown": {

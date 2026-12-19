@@ -18,16 +18,18 @@ import pytest
 from sigmabench.cli import ENGINES, READERS, _parser, load_inputs_meta, main, package_versions
 from sigmabench.evtx_reader import EvtxEventReader
 from sigmabench.metrics import compute
-from sigmabench.models import ExcludedRule, Sample, VariantFailure
+from sigmabench.models import EMAIL_RE, ExcludedRule, RuleInfo, Sample, VariantFailure, clean_author
 from sigmabench.report import build_report, to_json, to_markdown
-from sigmabench.runner import run
+from sigmabench.runner import RunResult, SampleResult, run
 from sigmabench.toy import ToyRuleEngine
 
 SIGMA_RULES = Path(__file__).parent / "fixtures" / "sigma"
 WHOAMI_RULE = SIGMA_RULES / "rules" / "windows" / "proc_whoami.yml"
+TOY_RULES = Path(__file__).parent / "fixtures" / "rules"
 WHOAMI = "00000000-0000-4000-8000-000000000001"
 SYSMON = "Microsoft-Windows-Sysmon/Operational"
 COMMIT = "4ceed2f4706daf601c212a8f91c113dd85349a2c"
+RULES_COMMIT = "552f3fee420ef232a8e5790c4fae591847e32347"
 ZIP_SHA = "ab" * 32
 MakeSidecar = Callable[..., Path]
 
@@ -154,6 +156,10 @@ def test_inputs_meta_valido_y_normalizado(tmp_path: Path) -> None:
         "rules_zip_sha256": ZIP_SHA,
     }
     assert load_inputs_meta(_meta(tmp_path, {}, "vacio.json")) == {}
+    # rules_commit (decisión 31): 40 hex, en minúsculas.
+    assert load_inputs_meta(_meta(tmp_path, {"rules_commit": RULES_COMMIT.upper()}, "c.json")) == {
+        "rules_commit": RULES_COMMIT
+    }
 
 
 @pytest.mark.parametrize(
@@ -164,6 +170,8 @@ def test_inputs_meta_valido_y_normalizado(tmp_path: Path) -> None:
         {"rules_zip_sha256": "zz" * 32},  # no hex
         {"dataset_commit": COMMIT + "0"},  # 41 hex
         {"dataset_commit": 123},  # no es texto
+        {"rules_commit": "552f3fee"},  # commit abreviado: se exigen 40 hex
+        {"rules_commit": "g" * 40},  # no hex
         {"rules_release": "C:\\Users\\x"},  # ruta, no un nombre de release
         {"rules_release": ""},
         ["rules_release"],  # no es un objeto
@@ -213,7 +221,7 @@ def test_run_real_claves_nuevas_del_informe(
     assert _run_real(dirs, tmp_path / "out", "--inputs-meta", str(meta)) == 0
     data = _json(tmp_path / "out")
     inp, summary = data["inputs"], data["summary"]
-    assert data["schema_version"] == "2.0" and data["engine"] == "pysigma-ast"
+    assert data["schema_version"] == "2.1" and data["engine"] == "pysigma-ast"
     assert set(inp["versions"]) == {
         "python",
         "pysigma",
@@ -231,6 +239,9 @@ def test_run_real_claves_nuevas_del_informe(
                 "rule_id": "00000000-0000-4000-8000-000000000020",
                 "source": "rules/linux/linux_whoami.yml",
                 "reason": "producto_no_windows",
+                "author": None,  # la regla no trae author
+                "author_email_omitted": False,
+                "url": None,  # sin rules_commit no hay enlace
             }
         ],
     }
@@ -275,7 +286,7 @@ def test_run_real_atribucion_y_cabecera_provisional(
     assert md.count("DRL) 1.1") == 1 and md.count("GPL-3.0") == 1
     limits = md.split("## Límites de estas métricas", 1)[1]
     assert "DRL" not in limits and "GPL" not in limits and "NO es un falso positivo" in limits
-    assert "título, carpeta de origen, status y level" in md
+    assert "título, ruta relativa, autor, enlace, carpeta de origen, status y level" in md
     assert "Motor de juguete" not in md
     assert "producto_no_windows 1" in md
     empty = {"count": 0, "by_reason": {}, "rule_ids": [], "rules": []}
@@ -309,6 +320,15 @@ def test_regla_sin_variante_b_no_muestra_cero(dirs: tuple[Path, Path], tmp_path:
     assert "| A: 1/1 · B: — |" in md and "| A: 1/1 · B: 1/2 |" in md
 
 
+# Ids que no están entre las reglas evaluadas del resultado: sin ruta, autor ni enlace.
+_NO_RULE: dict[str, Any] = {
+    "source": None,
+    "author": None,
+    "author_email_omitted": False,
+    "url": None,
+}
+
+
 def test_reglas_con_una_variante_fallida_en_el_informe() -> None:
     # Decisiones 28 y 29: mismo formato para A y B, con tipo de error y motivo por id.
     result = run(ToyRuleEngine(), READERS["json"](), [], [])
@@ -335,8 +355,8 @@ def test_reglas_con_una_variante_fallida_en_el_informe() -> None:
         "by_reason": {"error_pipeline": 1, "no_soportado": 1},
         "rule_ids": ["id-a", "id-b"],
         "rules": [
-            {"rule_id": "id-a", "error_type": "Unsupported", "reason": "no_soportado"},
-            {"rule_id": "id-b", "error_type": "TypeError", "reason": "error_pipeline"},
+            {"rule_id": "id-a", "error_type": "Unsupported", "reason": "no_soportado", **_NO_RULE},
+            {"rule_id": "id-b", "error_type": "TypeError", "reason": "error_pipeline", **_NO_RULE},
         ],
     }
     assert report["inputs"]["rules_variant_b_failed"] == {
@@ -344,13 +364,14 @@ def test_reglas_con_una_variante_fallida_en_el_informe() -> None:
         "by_reason": {"error_pipeline": 1, "no_soportado": 2},
         "rule_ids": ["id-c", "id-d", "id-e"],
         "rules": [
-            {"rule_id": "id-c", "error_type": "Unsupported", "reason": "no_soportado"},
+            {"rule_id": "id-c", "error_type": "Unsupported", "reason": "no_soportado", **_NO_RULE},
             {
                 "rule_id": "id-d",
                 "error_type": "SigmaTransformationError",
                 "reason": "error_pipeline",
+                **_NO_RULE,
             },
-            {"rule_id": "id-e", "error_type": "Unsupported", "reason": "no_soportado"},
+            {"rule_id": "id-e", "error_type": "Unsupported", "reason": "no_soportado", **_NO_RULE},
         ],
     }
     # El detalle (puede citar campos de la regla) no va al informe.
@@ -364,7 +385,10 @@ def test_reglas_con_una_variante_fallida_en_el_informe() -> None:
     # Los ids de B no salen en el Markdown; la atribución dice exactamente qué se cita.
     assert "id-c" not in md
     assert "más el id de las evaluadas solo con la variante B" in md
-    assert "porque la otra falló, su id, tipo de error y motivo (solo el JSON)" in md
+    assert (
+        "porque la otra falló, su id, ruta relativa, autor, enlace, tipo de error y motivo "
+        "(solo el JSON)" in md
+    )
     # A se describe como Sysmon y canales nativos; B como auditoría de Windows.
     text = " ".join(report["limitations"])
     assert "A (Sysmon y canales nativos de Windows" in text
@@ -401,6 +425,246 @@ def test_run_real_byte_a_byte_y_sin_rutas(dirs: tuple[Path, Path], tmp_path: Pat
         text = first.decode("utf-8")
         assert str(tmp_path) not in text and tmp_path.as_posix() not in text
         assert "whoami.exe" not in text  # nada de contenido de eventos
+
+
+# --- atribución DRL: autor y enlace por regla (decisión 31) --------------------------------------
+
+AUTHORED = "00000000-0000-4000-8000-000000000040"
+# Con `|`; sin nombres de personas. pySigma limpia los caracteres de control de los metadatos
+# (sanitize_metadata_value), así que un salto de línea no llega desde el YAML: el escape del
+# salto en el Markdown se prueba en `test_markdown_escapa_autor_con_barra_y_salto`.
+AUTHOR_RAW = "Equipo A | Equipo B"
+AUTHORED_SOURCE = "rules/windows/carpeta con espacios/proc whoami #2.yml"
+LINUX_AUTHORED_SOURCE = "rules/linux/otra linux.yml"
+BLOB = f"https://github.com/SigmaHQ/sigma/blob/{RULES_COMMIT}/"
+
+
+def _with_authors(dirs: tuple[Path, Path]) -> None:
+    """Añade una copia de whoami con autor (en una ruta con espacios) y una excluida con autor."""
+    rules, _ = dirs
+    text = WHOAMI_RULE.read_text(encoding="utf-8").replace("000000000001", "000000000040")
+    text = text.replace("status: test", "status: test\nauthor: 'Equipo A | Equipo B'")
+    target = rules / AUTHORED_SOURCE
+    target.parent.mkdir(parents=True)
+    target.write_text(text, encoding="utf-8")
+    linux = LINUX_DISCOVERY.replace("000000000020", "000000000041")
+    (rules / LINUX_AUTHORED_SOURCE).write_text(
+        linux.replace("status: test", "status: test\nauthor: Equipo D"), encoding="utf-8"
+    )
+
+
+def test_autor_y_enlace_codificado_con_rules_commit(
+    dirs: tuple[Path, Path], tmp_path: Path
+) -> None:
+    _with_authors(dirs)
+    meta = _meta(tmp_path, {"rules_commit": RULES_COMMIT})
+    assert _run_real(dirs, tmp_path / "out", "--inputs-meta", str(meta)) == 0
+    data = _json(tmp_path / "out")
+    by_id = {r["rule_id"]: r for r in data["rules"]}
+    # Regla sin author: null; con commit, enlace a su ruta.
+    assert by_id[WHOAMI]["author"] is None
+    assert by_id[WHOAMI]["url"] == BLOB + "rules/windows/proc_whoami.yml"
+    # Autor tal cual (con `|`) y ruta con espacios y `#` codificada.
+    rule = by_id[AUTHORED]
+    assert (rule["author"], rule["source"]) == (AUTHOR_RAW, AUTHORED_SOURCE)
+    assert rule["url"] == BLOB + "rules/windows/carpeta%20con%20espacios/proc%20whoami%20%232.yml"
+    # Las excluidas también llevan autor (o null) y enlace.
+    excluded = {x["source"]: x for x in data["inputs"]["rules_excluded"]["rules"]}
+    assert excluded[LINUX_AUTHORED_SOURCE]["author"] == "Equipo D"
+    assert excluded[LINUX_AUTHORED_SOURCE]["url"] == BLOB + "rules/linux/otra%20linux.yml"
+    assert excluded["rules/linux/linux_whoami.yml"]["author"] is None
+    assert any(RULES_COMMIT in t for t in data["limitations"])
+    # Markdown: `|` escapado; ruta enlazada.
+    md = (tmp_path / "out" / "report.md").read_text(encoding="utf-8")
+    link = f"[{AUTHORED_SOURCE}]({rule['url']})"
+    assert f"| `{AUTHORED}` | Fixture - whoami | Equipo A \\| Equipo B | {link} |" in md
+    assert f"| `{WHOAMI}` | Fixture - whoami | - | [rules/windows/proc_whoami.yml](" in md
+    assert "| Regla | Título | Autor | Fichero | Origen |" in md
+
+
+def test_sin_rules_commit_no_hay_ningun_enlace(dirs: tuple[Path, Path], tmp_path: Path) -> None:
+    _with_authors(dirs)
+    meta = _meta(tmp_path, {"rules_release": "r2026-07-01"})
+    assert _run_real(dirs, tmp_path / "out", "--inputs-meta", str(meta)) == 0
+    text = (tmp_path / "out" / "report.json").read_text(encoding="utf-8")
+    md = (tmp_path / "out" / "report.md").read_text(encoding="utf-8")
+    assert "/blob/" not in text and "/blob/" not in md
+    data = json.loads(text)
+    urls = [r["url"] for r in data["rules"]]
+    urls += [x["url"] for x in data["inputs"]["rules_excluded"]["rules"]]
+    assert len(urls) == 4 and all(u is None for u in urls)
+    # El autor no depende del commit; sin enlace queda la ruta relativa.
+    assert {r["rule_id"]: r["author"] for r in data["rules"]}[AUTHORED] == AUTHOR_RAW
+    assert "| - | rules/windows/proc_whoami.yml | rules |" in md
+
+
+def test_variante_fallida_lleva_ruta_autor_y_enlace() -> None:
+    info = RuleInfo(
+        "id-x", "t", frozenset(), frozenset(), "rules/a b.yml", author="Equipo E", variants=("A",)
+    )
+    result = run(ToyRuleEngine(), READERS["json"](), [info], [])
+    kwargs: dict[str, Any] = {
+        "reader": "json",
+        "rules_digest": "a" * 64,
+        "samples_digest": "b" * 64,
+        "sidecar": None,
+        "variant_b_failed": [VariantFailure("id-x", "Unsupported", "no_soportado")],
+        "declared_meta": {"rules_commit": RULES_COMMIT},
+    }
+    report = build_report(result, compute(result), engine="pysigma-ast", **kwargs)
+    (failed,) = report["inputs"]["rules_variant_b_failed"]["rules"]
+    assert (failed["source"], failed["author"]) == ("rules/a b.yml", "Equipo E")
+    assert failed["url"] == BLOB + "rules/a%20b.yml"
+    assert report["rules"][0]["url"] == failed["url"]
+    # El motor de juguete no evalúa reglas de SigmaHQ: sin enlace aunque se declare el commit.
+    toy = build_report(result, compute(result), engine="toy", **kwargs)
+    assert toy["rules"][0]["url"] is None and toy["rules"][0]["author"] == "Equipo E"
+
+
+def test_markdown_escapa_autor_con_barra_y_salto() -> None:
+    # Otro motor sí puede entregar saltos de línea: en la celda quedan como espacio.
+    info = RuleInfo(
+        "id-y", "t", frozenset(), frozenset(), "r.yml", author="Equipo A | B\r\nEquipo C\nD"
+    )
+    sample = Sample("x.json", Path("x.json"), frozenset(), frozenset())
+    result = RunResult([info], [SampleResult(sample, 1, {"id-y": 1})], variants_reported=True)
+    report = build_report(
+        result,
+        compute(result),
+        engine="pysigma-ast",
+        reader="json",
+        rules_digest="a" * 64,
+        samples_digest="b" * 64,
+        sidecar=None,
+    )
+    assert report["rules"][0]["author"] == "Equipo A | B\r\nEquipo C\nD"  # el JSON, tal cual
+    md = to_markdown(report)
+    assert "| `id-y` | t | Equipo A \\| B Equipo C D | r.yml |" in md
+    assert "\r" not in md
+
+
+def test_markdown_escapa_barra_invertida_antes_de_la_barra_vertical() -> None:
+    info = RuleInfo("id-z", "t", frozenset(), frozenset(), "r.yml", author="a\\|b")
+    sample = Sample("x.json", Path("x.json"), frozenset(), frozenset())
+    result = RunResult([info], [SampleResult(sample, 1, {"id-z": 1})], variants_reported=True)
+    report = build_report(
+        result,
+        compute(result),
+        engine="pysigma-ast",
+        reader="json",
+        rules_digest="a" * 64,
+        samples_digest="b" * 64,
+        sidecar=None,
+    )
+    assert "| `id-z` | t | a\\\\\\|b | r.yml |" in to_markdown(report)
+
+
+def test_rules_commit_exige_la_raiz_de_la_release(
+    dirs: tuple[Path, Path], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rules, samples = dirs
+    meta = _meta(tmp_path, {"rules_commit": RULES_COMMIT})
+    # `--rules` apunta a `rules/`, no a la raíz: los enlaces darían 404, así que salida 2.
+    code = _run_real((rules / "rules", samples), tmp_path / "out", "--inputs-meta", str(meta))
+    assert code == 2 and "raíz de la release" in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()
+    # Sin rules_commit no hay enlaces y la misma carpeta se acepta.
+    assert _run_real((rules / "rules", samples), tmp_path / "sin") == 0
+    # Un nivel por encima de la raíz (`<x>/rules/rules/...`) tampoco vale.
+    outer = tmp_path / "fuera"
+    shutil.copytree(rules, outer / "rules")
+    code = _run_real((outer, samples), tmp_path / "out2", "--inputs-meta", str(meta))
+    assert code == 2 and "raíz de la release" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (None, (None, False)),
+        ("Equipo A, Equipo B (Empresa)", ("Equipo A, Equipo B (Empresa)", False)),
+        ("@alias", ("@alias", False)),
+        ("nombre.apellido@empresa.io (@alias)", ("@alias", True)),
+        ("Equipo A, persona@ejemplo.org, Equipo B", ("Equipo A, Equipo B", True)),
+        ("Equipo A <persona@ejemplo.org>", ("Equipo A", True)),
+        ("mailto:persona@ejemplo.org", (None, True)),
+        ("persona@ejemplo.org", (None, True)),
+        ("Equipo A (Empresa, persona@ejemplo.org)", ("Equipo A (Empresa)", True)),
+        ("Equipo A (persona@ejemplo.org, @alias)", ("Equipo A (@alias)", True)),
+        ("Equipo A; persona@ejemplo.org; Equipo B", ("Equipo A; Equipo B", True)),
+        ("Equipo A <mailto:persona@ejemplo.org>", ("Equipo A", True)),
+        ("Equipo A (persona@ejemplo.org).", ("Equipo A", True)),
+        ("@x.y", ("@x.y", False)),
+    ],
+)
+def test_clean_author_quita_correos(raw: str | None, expected: tuple[str | None, bool]) -> None:
+    assert clean_author(raw) == expected
+    # Idempotente: limpiar lo ya limpio no cambia nada ni marca omisión.
+    assert clean_author(expected[0]) == (expected[0], False)
+
+
+def test_correo_del_autor_no_llega_al_informe(dirs: tuple[Path, Path], tmp_path: Path) -> None:
+    rules, _ = dirs
+    text = WHOAMI_RULE.read_text(encoding="utf-8").replace("000000000001", "000000000042")
+    text = text.replace("status: test", "status: test\nauthor: persona@ejemplo.org (@alias)")
+    (rules / "rules" / "windows" / "con_correo.yml").write_text(text, encoding="utf-8")
+    meta = _meta(tmp_path, {"rules_commit": RULES_COMMIT})
+    assert _run_real(dirs, tmp_path / "out", "--inputs-meta", str(meta)) == 0
+    for name in ("report.json", "report.md"):
+        assert "ejemplo.org" not in (tmp_path / "out" / name).read_text(encoding="utf-8")
+    rule = {r["rule_id"]: r for r in _json(tmp_path / "out")["rules"]}[
+        "00000000-0000-4000-8000-000000000042"
+    ]
+    assert (rule["author"], rule["author_email_omitted"]) == ("@alias", True)
+    assert rule["url"] == BLOB + "rules/windows/con_correo.yml"
+
+
+def test_correo_del_autor_tampoco_en_excluidas_ni_en_el_juguete(
+    dirs: tuple[Path, Path], tmp_path: Path
+) -> None:
+    rules, samples = dirs
+    linux = LINUX_DISCOVERY.replace("000000000020", "000000000043")
+    linux = linux.replace("status: test", "status: test\nauthor: Equipo L <persona@ejemplo.org>")
+    (rules / "rules" / "linux" / "con_correo.yml").write_text(linux, encoding="utf-8")
+    meta = _meta(tmp_path, {"rules_commit": RULES_COMMIT})
+    assert _run_real(dirs, tmp_path / "out", "--inputs-meta", str(meta)) == 0
+    assert "ejemplo.org" not in (tmp_path / "out" / "report.json").read_text(encoding="utf-8")
+    excluded = {
+        x["source"]: x for x in _json(tmp_path / "out")["inputs"]["rules_excluded"]["rules"]
+    }
+    got = excluded["rules/linux/con_correo.yml"]
+    assert (got["author"], got["author_email_omitted"]) == ("Equipo L", True)
+    # Motor de juguete: el mismo saneado.
+    toy_rules = tmp_path / "toy"
+    toy_rules.mkdir()
+    doc = json.loads((TOY_RULES / "whoami.json").read_text(encoding="utf-8"))
+    doc["author"] = "persona@ejemplo.org, Equipo T"
+    (toy_rules / "whoami.json").write_text(json.dumps(doc), encoding="utf-8")
+    (info,) = ToyRuleEngine().load_rules(toy_rules)
+    assert (info.author, info.author_email_omitted) == ("Equipo T", True)
+
+
+def _emails(text: str) -> list[str]:
+    # Los nombres de fichero del conjunto (p. ej. `..._@alias.evtx`) no son correos.
+    return [m for m in EMAIL_RE.findall(text) if not m.lower().endswith(".evtx")]
+
+
+def test_informes_publicados_sin_correos() -> None:
+    docs = Path(__file__).resolve().parent.parent / "docs"
+    files = sorted(docs.glob("informe-ejemplo.*")) + sorted((docs / "resultados").glob("*"))
+    assert files
+    for path in files:
+        assert _emails(path.read_text(encoding="utf-8")) == [], path.name
+
+
+def test_atribucion_determinista_byte_a_byte(dirs: tuple[Path, Path], tmp_path: Path) -> None:
+    _with_authors(dirs)
+    meta = _meta(tmp_path, {"rules_commit": RULES_COMMIT, "dataset_commit": COMMIT})
+    for name in ("uno", "dos"):
+        assert _run_real(dirs, tmp_path / name, "--inputs-meta", str(meta)) == 0
+    for name in ("report.json", "report.md"):
+        first = (tmp_path / "uno" / name).read_bytes()
+        assert first == (tmp_path / "dos" / name).read_bytes()
+        assert str(tmp_path).encode() not in first and tmp_path.as_posix().encode() not in first
 
 
 def test_motor_de_juguete_sin_atribucion(fixtures_dir: Path, tmp_path: Path) -> None:
@@ -657,4 +921,7 @@ def test_lista_de_excluidas_ordenada_y_sin_detalle() -> None:
     assert got["count"] == 3
     assert got["by_reason"] == {"keywords": 1, "producto_no_windows": 1, "sin_id": 1}
     assert [x["source"] for x in got["rules"]] == ["a/a.yml", "a/c.yml", "z/b.yml"]
-    assert all(set(x) == {"rule_id", "source", "reason"} for x in got["rules"])
+    assert all(
+        set(x) == {"rule_id", "source", "reason", "author", "author_email_omitted", "url"}
+        for x in got["rules"]
+    )

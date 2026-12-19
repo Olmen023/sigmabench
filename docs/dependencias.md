@@ -42,7 +42,7 @@ Notas:
 | `pytest` | 9.2.0 | MIT |
 | `mypy` | 2.4.1 | MIT |
 | `ruff` | 0.17.6 | MIT |
-| `hatchling` | la que resuelva `uv` al construir | MIT |
+| `hatchling` | `>=1.27` (`license` SPDX y `license-files`, PEP 639); probado con 1.33.0 | MIT |
 
 ## Reglas
 

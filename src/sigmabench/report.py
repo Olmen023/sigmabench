@@ -8,14 +8,15 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from sigmabench import __version__
 from sigmabench.labeling import TACTIC_EQUIVALENCES, Sidecar
 from sigmabench.metrics import BREAKDOWN_FIELDS, Metrics
-from sigmabench.models import ExcludedRule, VariantFailure
+from sigmabench.models import ExcludedRule, RuleInfo, VariantFailure
 from sigmabench.runner import RunResult
 
-SCHEMA_VERSION = "2.0"
+SCHEMA_VERSION = "2.1"
 TOY_ENGINE = "toy"
 
 LIMITATIONS: tuple[str, ...] = (
@@ -83,6 +84,48 @@ def _rate(done: int, total: int) -> float | None:
     return round(done / total, 4) if total else None
 
 
+def rule_url(source: str | None, commit: str | None) -> str | None:
+    """Enlace a la regla en el repositorio de SigmaHQ, fijado por commit (decisión 31).
+
+    `source` es la ruta relativa al directorio `--rules`, que se supone la raíz de la release
+    (la que contiene `rules/`, `rules-emerging-threats/`...). Sin commit no hay enlace.
+    """
+    if not commit or not source:
+        return None
+    return f"{SIGMAHQ_URL}/blob/{commit}/{quote(source, safe='/')}"
+
+
+def _is_release_top(name: str) -> bool:
+    return name == "rules" or name.startswith("rules-")
+
+
+def check_rules_root(
+    sources: Iterable[str], engine: str, declared_meta: Mapping[str, str] | None
+) -> None:
+    """Con `rules_commit` declarado, `--rules` debe ser la raíz de la release (decisión 31).
+
+    Si no lo es, los enlaces apuntarían a rutas inexistentes en SigmaHQ: mejor fallar (salida 2).
+    """
+    if _rules_commit(engine, declared_meta) is None:
+        return
+    for source in sorted(set(sources)):
+        parts = source.split("/")
+        # `rules/rules/...`: `--rules` está un nivel por encima de la raíz de la release.
+        if not _is_release_top(parts[0]) or (len(parts) > 2 and _is_release_top(parts[1])):
+            raise ValueError(
+                "con rules_commit, --rules debe ser la raíz de la release (la que contiene "
+                f"rules/ y rules-*/); la regla {source!r} no está bajo ninguna (un clon "
+                "completo de SigmaHQ no vale: incluye deprecated/, unsupported/...)"
+            )
+
+
+def _rules_commit(engine: str, declared_meta: Mapping[str, str] | None) -> str | None:
+    """`rules_commit` declarado; el motor de juguete no evalúa reglas de SigmaHQ, así que no."""
+    if engine == TOY_ENGINE or not declared_meta:
+        return None
+    return declared_meta.get("rules_commit")
+
+
 def attribution(declared_meta: Mapping[str, str] | None) -> list[str]:
     """Atribución de las reglas (DRL 1.1) y del conjunto (GPL-3.0) para un motor real."""
     meta = declared_meta or {}
@@ -98,48 +141,87 @@ def attribution(declared_meta: Mapping[str, str] | None) -> list[str]:
             f"Reglas: SigmaHQ ({SIGMAHQ_URL}, releases en {SIGMAHQ_URL}/releases; release no "
             "declarada), con licencia Detection Rule License (DRL) 1.1."
         )
+    rules_commit = meta.get("rules_commit")
+    if rules_commit:
+        links = (
+            f" Cada regla citada lleva un enlace a su fichero en el commit {rules_commit} de "
+            f"{SIGMAHQ_URL} (rules_commit declarado)."
+        )
+    else:
+        links = " Sin rules_commit declarado, las reglas citadas no llevan enlace, solo su ruta."
     commit = meta.get("dataset_commit")
     dataset = "Conjunto de muestras: EVTX-ATTACK-SAMPLES" + (
         f" (commit {commit})" if commit else ""
     )
     return [
-        rules + " Las reglas no se redistribuyen: de cada regla evaluada el informe solo cita "
-        "su id, título, carpeta de origen, status y level (el Markdown, solo de las que "
-        "disparan, más el id de las evaluadas solo con la variante B); de cada regla evaluada "
-        "con una sola variante porque la otra falló, su id, tipo de error y motivo (solo el "
-        "JSON); y de cada excluida, su id, ruta relativa y motivo (solo el JSON).",
+        rules + " Toda regla citada conserva su autor (campo author, tal cual, o null si la "
+        "regla no lo trae), como exige la DRL." + links + " Las reglas no se redistribuyen: "
+        "de cada regla evaluada el informe solo cita su id, título, ruta relativa, autor, "
+        "enlace, carpeta de origen, status y level (el Markdown, solo de las que disparan, más "
+        "el id de las evaluadas solo con la variante B); de cada regla evaluada con una sola "
+        "variante porque la otra falló, su id, ruta relativa, autor, enlace, tipo de error y "
+        "motivo (solo el JSON); y de cada excluida, su id, ruta relativa, autor, enlace y "
+        "motivo (solo el JSON).",
         dataset + ", con licencia GPL-3.0. No se redistribuye: el informe solo contiene rutas "
         "relativas y recuentos, nunca contenido de eventos.",
     ]
 
 
-def _excluded(excluded: Sequence[ExcludedRule] | None) -> dict[str, Any] | None:
+def _excluded(excluded: Sequence[ExcludedRule] | None, commit: str | None) -> dict[str, Any] | None:
     if excluded is None:
         return None
     items = sorted(excluded, key=lambda x: (x.source, x.rule_id, x.reason))
     return {
         "count": len(items),
         "by_reason": dict(sorted(Counter(x.reason for x in items).items())),
-        "rules": [{"rule_id": x.rule_id, "source": x.source, "reason": x.reason} for x in items],
+        "rules": [
+            {
+                "rule_id": x.rule_id,
+                "source": x.source,
+                "reason": x.reason,
+                "author": x.author,
+                "author_email_omitted": x.author_email_omitted,
+                "url": rule_url(x.source, commit),
+            }
+            for x in items
+        ],
     }
 
 
-def _variant_failed(failures: Sequence[VariantFailure] | None) -> dict[str, Any] | None:
-    """{"count", "by_reason", "rule_ids", "rules": [{rule_id, error_type, reason}]} (decisión 29).
+def _variant_failed(
+    failures: Sequence[VariantFailure] | None,
+    info: Mapping[str, RuleInfo],
+    commit: str | None,
+) -> dict[str, Any] | None:
+    """{"count", "by_reason", "rule_ids", "rules": [{rule_id, error_type, reason, ...}]}.
 
-    `rule_ids` se conserva de la decisión 28 (quitarlo cambiaría el esquema 2.0); `rules` añade
-    el tipo de error y el motivo de cada id. El detalle del error no va al informe.
+    `rule_ids` se conserva de la decisión 28; `rules` añade el tipo de error y el motivo de cada
+    id (decisión 29) y la ruta, el autor y el enlace de la regla evaluada (decisión 31). El
+    detalle del error no va al informe.
     """
     if failures is None:
         return None
     items = sorted(failures, key=lambda x: (x.rule_id, x.reason, x.error_type))
+    rules = []
+    for x in items:
+        rule = info.get(x.rule_id)
+        source = rule.source if rule else None
+        rules.append(
+            {
+                "rule_id": x.rule_id,
+                "error_type": x.error_type,
+                "reason": x.reason,
+                "source": source,
+                "author": rule.author if rule else None,
+                "author_email_omitted": rule.author_email_omitted if rule else False,
+                "url": rule_url(source, commit),
+            }
+        )
     return {
         "count": len(items),
         "by_reason": dict(sorted(Counter(x.reason for x in items).items())),
         "rule_ids": [x.rule_id for x in items],
-        "rules": [
-            {"rule_id": x.rule_id, "error_type": x.error_type, "reason": x.reason} for x in items
-        ],
+        "rules": rules,
     }
 
 
@@ -159,6 +241,7 @@ def build_report(
     variant_b_failed: Sequence[VariantFailure] | None = None,
 ) -> dict[str, Any]:
     info = {r.rule_id: r for r in run.rules}
+    commit = _rules_commit(engine, declared_meta)
     td, tt = metrics.technique_coverage
     cd, ct = metrics.tactic_coverage
     limitations = list(LIMITATIONS)
@@ -172,10 +255,10 @@ def build_report(
         "inputs": {
             "rules_count": len(run.rules),
             "rules_digest_sha256": rules_digest,
-            "rules_excluded": _excluded(excluded),
+            "rules_excluded": _excluded(excluded, commit),
             # Reglas evaluadas solo con B porque falló A, y viceversa (decisiones 28 y 29).
-            "rules_variant_a_failed": _variant_failed(variant_a_failed),
-            "rules_variant_b_failed": _variant_failed(variant_b_failed),
+            "rules_variant_a_failed": _variant_failed(variant_a_failed, info, commit),
+            "rules_variant_b_failed": _variant_failed(variant_b_failed, info, commit),
             "samples_count": metrics.samples_total,
             "samples_digest_sha256": samples_digest,
             "labels_file_used": sidecar is not None,
@@ -225,6 +308,11 @@ def build_report(
             {
                 "rule_id": m.rule_id,
                 "title": m.title,
+                # Atribución DRL (decisiones 31 y 34): autor sin correos y enlace fijado por commit.
+                "source": info[m.rule_id].source,
+                "author": info[m.rule_id].author,
+                "author_email_omitted": info[m.rule_id].author_email_omitted,
+                "url": rule_url(info[m.rule_id].source, commit),
                 "origin": info[m.rule_id].origin,
                 "status": info[m.rule_id].status,
                 "level": info[m.rule_id].level,
@@ -263,8 +351,17 @@ def _pct(v: float | None) -> str:
 
 
 def _cell(text: Any) -> str:
-    """Texto seguro dentro de una celda de tabla Markdown."""
-    return str(text).replace("|", "\\|").replace("\n", " ")
+    """Texto seguro en una celda Markdown: `\\` y `|` escapados, saltos de línea como espacio."""
+    flat = str(text).replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+    return flat.replace("\\", "\\\\").replace("|", "\\|")
+
+
+def _source_cell(source: str | None, url: str | None) -> str:
+    """Ruta relativa de la regla, enlazada a SigmaHQ si hay `rules_commit` (decisión 31)."""
+    if not source:
+        return "-"
+    text = _cell(source).replace("[", "\\[").replace("]", "\\]")
+    return f"[{text}]({url})" if url else text
 
 
 def _labels_line(inp: dict[str, Any]) -> str:
@@ -439,19 +536,30 @@ def to_markdown(report: dict[str, Any]) -> str:
         f"Reglas que disparan en alguna muestra: {len(fired)}; sin disparos: {silent} (todas "
         "en el JSON)."
     )
-    header = (
-        "| Regla | Título | Origen | Status | Level | Aciertos | Fuera de etiqueta "
+    header = "| Regla | Título |"
+    rule = "|---|---|"
+    if not toy:
+        # Atribución DRL (decisión 31): autor y ruta, enlazada si hay rules_commit.
+        intro += " Autor: campo author de la regla, tal cual."
+        header += " Autor | Fichero |"
+        rule += "---|---|"
+    header += (
+        " Origen | Status | Level | Aciertos | Fuera de etiqueta "
         "| Sin puntuar | Oportunidades fuera de etiqueta | Tasa fuera |"
     )
-    rule = "|---|---|---|---|---|---:|---:|---:|---:|---:|"
+    rule += "---|---|---|---:|---:|---:|---:|---:|"
     if with_variants:
         intro += " Variantes: muestras/eventos por variante de pipeline."
         header += " Variantes |"
         rule += "---|"
     lines += ["", "## Por regla", "", intro, "", header, rule]
     for r in fired:
-        row = (
-            f"| `{r['rule_id']}` | {_cell(r['title'])} | {_cell(r['origin'] or '-')} "
+        row = f"| `{r['rule_id']}` | {_cell(r['title'])} |"
+        if not toy:
+            author = "-" if r["author"] is None else _cell(r["author"])
+            row += f" {author} | {_source_cell(r['source'], r['url'])} |"
+        row += (
+            f" {_cell(r['origin'] or '-')} "
             f"| {r['status'] or '-'} | {r['level'] or '-'} "
             f"| {r['hits']} | {r['off_target']} | {r['unscored']} "
             f"| {r['off_target_opportunities']} | {_pct(r['off_target_rate'])} |"

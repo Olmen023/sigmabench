@@ -3,10 +3,24 @@ name = "sigmabench"
 version = "0.1.0"
 description = "Open benchmark harness for Sigma rules over ATT&CK-labelled event logs."
 readme = "README.md"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.13"
 authors = [{ name = "Olmen023" }]
-# Las usan el motor `pysigma-ast` y el lector `evtx`. Ver docs/dependencias-propuestas.md.
+keywords = ["sigma", "detection", "benchmark", "mitre-attack", "evtx", "dfir"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Information Technology",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+]
+# Sin [project.urls] hasta que el nombre del repositorio sea definitivo (decisión 32).
+# Las usan el motor `pysigma-ast` y el lector `evtx`. Ver docs/dependencias.md.
 dependencies = [
     "pysigma>=2.3,<3",
     "pysigma-pipeline-sysmon",
@@ -21,7 +35,8 @@ sigmabench = "sigmabench.cli:main"
 dev = ["pytest", "mypy", "ruff"]
 
 [build-system]
-requires = ["hatchling"]
+# >=1.27 por `license` SPDX y `license-files` (PEP 639); comprobado con 1.33.0.
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [tool.uv]
@@ -30,6 +45,17 @@ no-build-package = ["evtx"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/sigmabench"]
+
+# El sdist lleva solo código, pruebas y metadatos: ni docs/resultados, ni labels/, ni out/.
+[tool.hatch.build.targets.sdist]
+only-include = [
+    "src",
+    "tests",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "pyproject.toml",
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

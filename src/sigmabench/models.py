@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -41,6 +42,9 @@ class RuleInfo:
     origin: str | None = None  # carpeta de primer nivel de la regla (p. ej. "rules")
     # Variantes de pipeline construidas para la regla ("A", "B"); None si el motor no usa variantes.
     variants: tuple[str, ...] | None = None
+    # Campo `author` de la regla sin correos (decisión 34); None si no lo trae o queda vacío.
+    author: str | None = None
+    author_email_omitted: bool = False  # se quitó algún correo del campo `author`
 
 
 @dataclass(frozen=True)
@@ -51,6 +55,8 @@ class ExcludedRule:
     source: str  # ruta relativa del fichero, con "/"
     reason: str  # código estable (ver `pysigma_engine`)
     detail: str = ""  # texto corto sin rutas absolutas
+    author: str | None = None  # campo `author` sin correos; None si no lo trae o queda vacío
+    author_email_omitted: bool = False  # se quitó algún correo del campo `author`
 
 
 @dataclass(frozen=True)
@@ -61,3 +67,32 @@ class VariantFailure:
     error_type: str  # nombre de la clase de la excepción (SigmaError, Unsupported, TypeError...)
     reason: str  # código estable, como en `ExcludedRule` (error_pipeline, no_soportado...)
     detail: str = ""  # texto corto sin rutas absolutas (no va al informe)
+
+
+# Decisión 34: los correos nunca llegan al informe. La atribución DRL la completa el enlace a la
+# regla fijado por commit, que lleva al campo `author` íntegro en SigmaHQ.
+EMAIL_RE = re.compile(r"<?(?:mailto:)?[\w.+-]+@[\w-]+(?:\.[\w-]+)+>?")
+_EMPTY_BRACKETS = re.compile(r"\(\s*\)|\[\s*\]|<\s*>")
+_ONLY_ALIAS = re.compile(r"\((@[\w.-]+)\)")
+_SEPARATORS = re.compile(r"\s*([,;])\s*(?:[,;]\s*)*")
+
+
+def clean_author(raw: str | None) -> tuple[str | None, bool]:
+    """(`author` sin correos, si se quitó alguno). Vacío tras limpiar -> None."""
+    if raw is None:
+        return None, False
+    text, removed = EMAIL_RE.subn("", raw)
+    if not removed:
+        return raw, False
+    for _ in range(3):  # pocas pasadas: quitar un hueco puede dejar otro vacío alrededor
+        text = re.sub(r"\s+", " ", text)
+        text = _SEPARATORS.sub(lambda m: f"{m.group(1)} ", text)  # «a, , b» -> «a, b»
+        text = re.sub(r"([(\[<])\s*[,;]\s*", r"\1", text)  # «(, x» -> «(x»
+        text = re.sub(r"\s*[,;]\s*([)\]>])", r"\1", text)  # «x, )» -> «x)»
+        text = re.sub(r"\s+([)\]>.])", r"\1", text)  # «x )» -> «x)»
+        text = _EMPTY_BRACKETS.sub("", text)
+    text = text.strip(" ,;/-.")
+    text = re.sub(r"\(\s*(@[\w.-]+)\s*\)", r"(\1)", text)
+    if _ONLY_ALIAS.fullmatch(text):
+        text = text[1:-1]
+    return (text or None), True

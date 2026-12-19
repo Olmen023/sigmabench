@@ -54,7 +54,7 @@ def test_cli_writes_reports_with_lf_only(fixtures_dir: Path, tmp_path: Path) -> 
 
 def test_json_report_schema_keys(run_result: RunResult, metrics: Metrics) -> None:
     data = json.loads(to_json(_report(run_result, metrics)))
-    assert data["schema_version"] == SCHEMA_VERSION == "2.0"
+    assert data["schema_version"] == SCHEMA_VERSION == "2.1"
     assert set(data) == {
         "schema_version",
         "tool",
@@ -94,6 +94,9 @@ def test_json_report_schema_keys(run_result: RunResult, metrics: Metrics) -> Non
     }
     assert {"samples_errored"} <= set(data["labels"][0])
     assert {"status", "level", "off_target_opportunities"} <= set(data["rules"][0])
+    # Atribución (decisión 31): el de juguete no lleva autor ni enlace, pero sí las claves.
+    assert all(r["author"] is None and r["url"] is None for r in data["rules"])
+    assert data["rules"][0]["source"].endswith(".json")
     assert "scorable_samples" not in data["rules"][0]
     assert any("'draft'" in t for t in data["limitations"])
     assert any("benign_corpus" in t for t in data["limitations"])

@@ -2,7 +2,7 @@
 
 > Motor de juguete: no evalúa Sigma real; solo ejercita la tubería.
 
-- Esquema: 2.0 · herramienta 0.1.0
+- Esquema: 2.1 · herramienta 0.1.0
 - Motor: `toy` · lector: `json`
 - Versiones: python 3.13.5
 - Reglas evaluadas: 4 (sha256 `b0b6c3781201`)

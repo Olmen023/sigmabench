@@ -23,7 +23,14 @@ from sigmabench.interfaces import (
 from sigmabench.labeling import Sidecar, discover_samples, load_sidecar, missing_from_sidecar
 from sigmabench.metrics import compute
 from sigmabench.models import Sample
-from sigmabench.report import build_report, digest_files, digest_names, to_json, to_markdown
+from sigmabench.report import (
+    build_report,
+    check_rules_root,
+    digest_files,
+    digest_names,
+    to_json,
+    to_markdown,
+)
 from sigmabench.runner import run
 from sigmabench.toy import JsonEventReader, ToyRuleEngine
 
@@ -88,10 +95,11 @@ ENGINE_PACKAGES: dict[str, tuple[str, ...]] = {
 READER_PACKAGES: dict[str, tuple[str, ...]] = {"json": (), "evtx": ("evtx",)}
 RULE_SUFFIXES = (".json", ".yml", ".yaml")
 
-# Lista blanca de --inputs-meta (decisión 23): valores declarados, no verificados.
+# Lista blanca de --inputs-meta (decisiones 23 y 31): valores declarados, no verificados.
 INPUTS_META_FORMATS: dict[str, re.Pattern[str]] = {
     "rules_release": re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}"),
     "rules_zip_sha256": re.compile(r"[0-9a-fA-F]{64}"),
+    "rules_commit": re.compile(r"[0-9a-fA-F]{40}"),
     "dataset_commit": re.compile(r"[0-9a-fA-F]{40}"),
 }
 
@@ -112,7 +120,10 @@ def _parser() -> argparse.ArgumentParser:
     r.add_argument(
         "--inputs-meta",
         type=Path,
-        help="JSON con valores declarados: rules_release, rules_zip_sha256, dataset_commit",
+        help=(
+            "JSON con valores declarados: rules_release, rules_zip_sha256, rules_commit, "
+            "dataset_commit"
+        ),
     )
     r.add_argument("--out", type=Path, help="directorio de salida (por defecto, solo stdout)")
     r.add_argument("--format", choices=("json", "md", "both"), default="both")
@@ -225,6 +236,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
     print("cargando reglas...", file=sys.stderr, flush=True)
     rules = engine.load_rules(args.rules)
     excluded = engine.excluded if isinstance(engine, ReportsExclusions) else None
+    check_rules_root(
+        [r.source for r in rules] + [x.source for x in excluded or ()], engine.name, meta
+    )
     print(
         f"reglas evaluadas: {len(rules)}"
         + (f"; excluidas: {len(excluded)}" if excluded is not None else ""),
