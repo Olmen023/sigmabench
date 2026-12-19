@@ -5,10 +5,10 @@ from typing import Any
 
 import pytest
 
-from sigma_bench.labeling import discover_samples
-from sigma_bench.metrics import Metrics, compute
-from sigma_bench.runner import RunResult, run
-from sigma_bench.toy import JsonEventReader, ToyRuleEngine
+from sigmabench.labeling import discover_samples
+from sigmabench.metrics import Metrics, compute
+from sigmabench.runner import RunResult, run
+from sigmabench.toy import JsonEventReader, ToyRuleEngine
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -41,7 +41,7 @@ def make_sidecar(tmp_path: Path) -> Callable[..., Path]:
 
     def _make(labels: dict[str, list[str]], /, name: str = "t.labels.json", **over: Any) -> Path:
         doc: dict[str, Any] = {
-            "format": "sigma-bench-labels/1",
+            "format": "sigmabench-labels/1",
             "dataset": {"name": "toy", "commit": COMMIT},
             "status": "draft",
             "labels": labels,

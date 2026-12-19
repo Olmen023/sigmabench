@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sigma_bench.labeling import rule_matches_sample, techniques_match
-from sigma_bench.models import RuleInfo
-from sigma_bench.runner import RunResult, SampleResult
+from sigmabench.labeling import rule_matches_sample, tactics_match, techniques_match
+from sigmabench.models import RuleInfo
+from sigmabench.runner import RunResult, SampleResult
 
 
 @dataclass(frozen=True)
@@ -17,7 +17,7 @@ class LabelMetric:
     samples_errored: int
     samples_detected: int
     detected: bool
-    rules_available: int  # reglas cargadas que declaran esta etiqueta
+    rules_available: int  # reglas evaluadas que declaran esta etiqueta (o una táctica equivalente)
     detecting_rules: tuple[str, ...]
 
 
@@ -32,6 +32,15 @@ class RuleMetric:
     # Muestras sin error y etiquetadas donde la regla es comparable y la etiqueta NO coincide:
     # las ocasiones en que un disparo contaría como off_target. No es una tasa de FP.
     off_target_opportunities: int
+    # {variante: {"samples": muestras, "events": eventos}} sobre las muestras sin error, si el
+    # motor desglosa por variante; None si no (motor de juguete). Una variante que la regla no
+    # tiene vale None.
+    variants: dict[str, dict[str, int] | None] | None = None
+
+
+# Campos de `RuleInfo` por los que se desglosan las reglas evaluadas.
+BREAKDOWN_FIELDS: tuple[str, ...] = ("origin", "status", "level")
+NO_VALUE = "(sin valor)"  # clave del desglose cuando la regla no trae ese campo
 
 
 @dataclass(frozen=True)
@@ -44,12 +53,17 @@ class Metrics:
     samples_errored: int
     technique_coverage: tuple[int, int]  # (detectadas, total)
     tactic_coverage: tuple[int, int]
+    records_skipped: int = 0  # registros ilegibles saltados, sumados en todas las muestras
+    # Muestras sin error con registros saltados (`records_skipped > 0`), por ruta.
+    samples_partial: tuple[str, ...] = ()
+    # {campo: {valor: {"rules", "rules_fired", "rules_with_hits"}}} de las reglas evaluadas.
+    rules_breakdown: dict[str, dict[str, dict[str, int]]] | None = None
 
 
 def _rule_hits_label(rule: RuleInfo, label: str, kind: str) -> bool:
     if kind == "technique":
         return any(techniques_match(r, label) for r in rule.techniques)
-    return label in rule.tactics
+    return any(tactics_match(r, label) for r in rule.tactics)
 
 
 def _label_metrics(
@@ -119,7 +133,16 @@ def compute(run: RunResult) -> Metrics:
             else:
                 unscored += 1
         rule_metrics.append(
-            RuleMetric(rule.rule_id, rule.title, hits, off, unscored, fired, opportunities)
+            RuleMetric(
+                rule.rule_id,
+                rule.title,
+                hits,
+                off,
+                unscored,
+                fired,
+                opportunities,
+                _variants(rule, ok) if run.variants_reported else None,
+            )
         )
 
     def cov(kind: str) -> tuple[int, int]:
@@ -135,4 +158,47 @@ def compute(run: RunResult) -> Metrics:
         samples_errored=len(run.samples) - len(ok),
         technique_coverage=cov("technique"),
         tactic_coverage=cov("tactic"),
+        records_skipped=sum(r.records_skipped for r in run.samples),
+        samples_partial=tuple(r.sample.rel_path for r in ok if r.records_skipped > 0),
+        rules_breakdown=_breakdown(rules, rule_metrics),
     )
+
+
+def _variants(rule: RuleInfo, ok: list[SampleResult]) -> dict[str, dict[str, int] | None]:
+    """Muestras y eventos en que dispara cada variante de la regla (muestras sin error).
+
+    Una variante que la regla no tiene (p. ej. sin B) vale None, no `0/0`: así se distingue de
+    una variante que existe y no dispara.
+    """
+    counts: dict[str, dict[str, int]] = {}
+    for r in ok:
+        for variant, by_rule in (r.variant_fired or {}).items():
+            slot = counts.setdefault(variant, {"samples": 0, "events": 0})
+            events = by_rule.get(rule.rule_id, 0)
+            if events:
+                slot["samples"] += 1
+                slot["events"] += events
+    own = rule.variants
+    return {v: (c if own is None or v in own else None) for v, c in sorted(counts.items())}
+
+
+def _breakdown(
+    rules: list[RuleInfo], rule_metrics: list[RuleMetric]
+) -> dict[str, dict[str, dict[str, int]]]:
+    """Reglas evaluadas por origen, status y level: cuántas hay, disparan y aciertan."""
+    by_id = {m.rule_id: m for m in rule_metrics}
+    out: dict[str, dict[str, dict[str, int]]] = {}
+    for name in BREAKDOWN_FIELDS:
+        table: dict[str, dict[str, int]] = {}
+        for rule in rules:
+            value = getattr(rule, name)
+            row = table.setdefault(
+                NO_VALUE if value is None else str(value),
+                {"rules": 0, "rules_fired": 0, "rules_with_hits": 0},
+            )
+            m = by_id[rule.rule_id]
+            row["rules"] += 1
+            row["rules_fired"] += m.fired_samples > 0
+            row["rules_with_hits"] += m.hits > 0
+        out[name] = dict(sorted(table.items()))
+    return out

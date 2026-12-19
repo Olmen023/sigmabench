@@ -1,0 +1,277 @@
+"""CLI: `sigmabench run` y `sigmabench labels`."""
+
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import platform
+import re
+import sys
+from collections.abc import Callable, Sequence
+from importlib import metadata
+from pathlib import Path
+from typing import Any
+
+from sigmabench import __version__
+from sigmabench.interfaces import (
+    EventReader,
+    ReportsExclusions,
+    ReportsVariantFailures,
+    RuleEngine,
+)
+from sigmabench.labeling import Sidecar, discover_samples, load_sidecar, missing_from_sidecar
+from sigmabench.metrics import compute
+from sigmabench.models import Sample
+from sigmabench.report import build_report, digest_files, digest_names, to_json, to_markdown
+from sigmabench.runner import run
+from sigmabench.toy import JsonEventReader, ToyRuleEngine
+
+
+class MissingDependency(Exception):
+    """Falta una dependencia opcional del motor o del lector (decisión 30)."""
+
+    def __init__(self, module: str) -> None:
+        super().__init__(module)
+        self.module = module
+
+
+# Paquetes raíz de las dependencias opcionales. Se compara la raíz exacta (no el prefijo «sigma»)
+# para no confundir un módulo propio ausente (`sigmabench.*`) con una dependencia sin instalar.
+OPTIONAL_ROOTS = frozenset({"sigma", "evtx"})
+
+
+def _missing_optional(exc: ImportError) -> MissingDependency | None:
+    if exc.name and exc.name.split(".", 1)[0] in OPTIONAL_ROOTS:
+        return MissingDependency(exc.name)
+    return None
+
+
+# Importación diferida: `sigma` y `evtx` solo se cargan si se elige el motor o el lector que los
+# usa, así `toy`/`json` funcionan aunque no estén instalados. Solo un `ImportError` de esas
+# dependencias se convierte en un error claro; cualquier otro se relanza (decisión 30).
+def _pysigma_engine() -> RuleEngine:
+    try:
+        from sigmabench.pysigma_engine import PySigmaEngine
+    except ImportError as exc:
+        missing = _missing_optional(exc)
+        if missing is None:
+            raise
+        raise missing from None
+    return PySigmaEngine()
+
+
+def _evtx_reader() -> EventReader:
+    try:
+        from sigmabench.evtx_reader import EvtxEventReader
+    except ImportError as exc:
+        missing = _missing_optional(exc)
+        if missing is None:
+            raise
+        raise missing from None
+    return EvtxEventReader()
+
+
+ENGINES: dict[str, Callable[[], RuleEngine]] = {
+    "toy": ToyRuleEngine,
+    "pysigma-ast": _pysigma_engine,
+}
+READERS: dict[str, Callable[[], EventReader]] = {
+    "json": JsonEventReader,
+    "evtx": _evtx_reader,
+}
+# Paquetes cuya versión va en `inputs.versions` según el motor y el lector (más python).
+ENGINE_PACKAGES: dict[str, tuple[str, ...]] = {
+    "toy": (),
+    "pysigma-ast": ("pysigma", "pysigma-pipeline-sysmon", "pysigma-pipeline-windows"),
+}
+READER_PACKAGES: dict[str, tuple[str, ...]] = {"json": (), "evtx": ("evtx",)}
+RULE_SUFFIXES = (".json", ".yml", ".yaml")
+
+# Lista blanca de --inputs-meta (decisión 23): valores declarados, no verificados.
+INPUTS_META_FORMATS: dict[str, re.Pattern[str]] = {
+    "rules_release": re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}"),
+    "rules_zip_sha256": re.compile(r"[0-9a-fA-F]{64}"),
+    "dataset_commit": re.compile(r"[0-9a-fA-F]{40}"),
+}
+
+
+def _parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="sigmabench", description=__doc__)
+    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    sub = p.add_subparsers(dest="command", required=True)
+
+    r = sub.add_parser("run", help="evalúa reglas sobre muestras y escribe el informe")
+    r.add_argument("--rules", type=Path, required=True, help="directorio de reglas")
+    r.add_argument("--samples", type=Path, required=True, help="directorio de muestras")
+    r.add_argument(
+        "--labels", type=Path, help="<algo>.labels.json (sustituye a las etiquetas por ruta)"
+    )
+    r.add_argument("--engine", choices=sorted(ENGINES), default="toy")
+    r.add_argument("--reader", choices=sorted(READERS), default="json")
+    r.add_argument(
+        "--inputs-meta",
+        type=Path,
+        help="JSON con valores declarados: rules_release, rules_zip_sha256, dataset_commit",
+    )
+    r.add_argument("--out", type=Path, help="directorio de salida (por defecto, solo stdout)")
+    r.add_argument("--format", choices=("json", "md", "both"), default="both")
+
+    lb = sub.add_parser("labels", help="lista las muestras y las etiquetas deducidas")
+    lb.add_argument("--samples", type=Path, required=True)
+    lb.add_argument("--labels", type=Path)
+    lb.add_argument("--reader", choices=sorted(READERS), default="json")
+    return p
+
+
+def _require_dir(path: Path) -> None:
+    if not path.is_dir():
+        raise OSError(f"no es un directorio: {path.name}")
+
+
+def _warn_missing(samples: list[Sample], sidecar: Sidecar | None) -> None:
+    if sidecar is None:
+        return
+    missing = missing_from_sidecar(samples, sidecar)
+    if missing:
+        print(
+            f"aviso: {len(missing)} muestras no figuran en el fichero de etiquetas",
+            file=sys.stderr,
+        )
+        for rel in missing[:10]:
+            print(f"  {rel}", file=sys.stderr)
+        if len(missing) > 10:
+            print(f"  ... y {len(missing) - 10} más", file=sys.stderr)
+
+
+def _describe_error(exc: Exception) -> str:
+    """Texto de error sin rutas absolutas (solo el nombre del fichero, si lo hay)."""
+    if isinstance(exc, OSError):
+        text = f"{type(exc).__name__}: {exc.strerror or exc}"
+        if exc.filename:
+            text += f": {Path(str(exc.filename)).name}"
+        return text
+    return f"{type(exc).__name__}: {exc}"
+
+
+def _cmd_labels(args: argparse.Namespace) -> int:
+    reader = READERS[args.reader]()
+    _require_dir(args.samples)
+    sidecar = load_sidecar(args.labels) if args.labels else None
+    samples = discover_samples(args.samples, reader.extensions, sidecar)
+    _warn_missing(samples, sidecar)
+    for s in samples:
+        labels = ",".join(sorted(s.techniques) + sorted(s.tactics)) or "(sin etiquetas)"
+        print(f"{s.rel_path}\t{labels}")
+    return 0
+
+
+def load_inputs_meta(path: Path) -> dict[str, str]:
+    """Lee `--inputs-meta`: objeto JSON con claves de la lista blanca y formato válido.
+
+    Clave desconocida, valor que no sea texto o formato inválido lanzan ValueError (salida 2).
+    Los hexadecimales se guardan en minúsculas.
+    """
+    name = path.name
+    data: Any = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"{name}: se esperaba un objeto JSON")
+    unknown = sorted(set(data) - set(INPUTS_META_FORMATS))
+    if unknown:
+        raise ValueError(
+            f"{name}: claves no admitidas {unknown} (admitidas: {sorted(INPUTS_META_FORMATS)})"
+        )
+    out: dict[str, str] = {}
+    for key, value in data.items():
+        if not isinstance(value, str) or not INPUTS_META_FORMATS[key].fullmatch(value):
+            raise ValueError(f"{name}: valor con formato inválido en {key!r}")
+        out[key] = value if key == "rules_release" else value.lower()
+    return dict(sorted(out.items()))
+
+
+def _check_meta_vs_sidecar(meta: dict[str, str] | None, sidecar: Sidecar | None) -> None:
+    if meta is None or sidecar is None or "dataset_commit" not in meta:
+        return
+    if meta["dataset_commit"] != sidecar.dataset_commit:
+        raise ValueError(
+            "dataset_commit de --inputs-meta no coincide con el del fichero de etiquetas "
+            f"({meta['dataset_commit'][:12]} frente a {sidecar.dataset_commit[:12]})"
+        )
+
+
+def package_versions(engine: str, reader: str) -> dict[str, str]:
+    """Versiones de python y de los paquetes que usan el motor y el lector elegidos."""
+    out = {"python": platform.python_version()}
+    for package in (*ENGINE_PACKAGES.get(engine, ()), *READER_PACKAGES.get(reader, ())):
+        try:
+            out[package] = metadata.version(package)
+        except metadata.PackageNotFoundError:
+            out[package] = "desconocida"
+    return dict(sorted(out.items()))
+
+
+def _progress(n: int, total: int, sample: Sample) -> None:
+    print(f"[{n}/{total}] {sample.rel_path}", file=sys.stderr, flush=True)
+
+
+def _cmd_run(args: argparse.Namespace) -> int:
+    engine = ENGINES[args.engine]()
+    reader = READERS[args.reader]()
+    _require_dir(args.rules)
+    _require_dir(args.samples)
+    sidecar = load_sidecar(args.labels) if args.labels else None
+    meta = load_inputs_meta(args.inputs_meta) if args.inputs_meta else None
+    _check_meta_vs_sidecar(meta, sidecar)
+    print("cargando reglas...", file=sys.stderr, flush=True)
+    rules = engine.load_rules(args.rules)
+    excluded = engine.excluded if isinstance(engine, ReportsExclusions) else None
+    print(
+        f"reglas evaluadas: {len(rules)}"
+        + (f"; excluidas: {len(excluded)}" if excluded is not None else ""),
+        file=sys.stderr,
+        flush=True,
+    )
+    samples = discover_samples(args.samples, reader.extensions, sidecar)
+    _warn_missing(samples, sidecar)
+    result = run(engine, reader, rules, samples, progress=_progress)
+    failures = engine if isinstance(engine, ReportsVariantFailures) else None
+    report = build_report(
+        result,
+        compute(result),
+        engine=engine.name,
+        reader=reader.name,
+        rules_digest=digest_files(args.rules, RULE_SUFFIXES),
+        samples_digest=digest_names(s.rel_path for s in samples),
+        sidecar=sidecar,
+        versions=package_versions(args.engine, args.reader),
+        excluded=excluded,
+        declared_meta=meta,
+        variant_a_failed=failures.variant_a_failed if failures else None,
+        variant_b_failed=failures.variant_b_failed if failures else None,
+    )
+    text_json, text_md = to_json(report), to_markdown(report)
+    if args.out:
+        args.out.mkdir(parents=True, exist_ok=True)
+        if args.format in ("json", "both"):
+            (args.out / "report.json").write_text(text_json, encoding="utf-8", newline="\n")
+        if args.format in ("md", "both"):
+            (args.out / "report.md").write_text(text_md, encoding="utf-8", newline="\n")
+        print(f"informe escrito en {args.out}")
+    else:
+        sys.stdout.write(text_md if args.format == "md" else text_json)
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    # Salida estable en UTF-8 y LF también en consolas de Windows con otra página de códigos.
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+    try:
+        return _cmd_labels(args) if args.command == "labels" else _cmd_run(args)
+    except MissingDependency as exc:
+        print(f"error: falta {exc.module} (instala las dependencias: uv sync)", file=sys.stderr)
+        return 2
+    except (OSError, ValueError, KeyError) as exc:
+        print(f"error: {_describe_error(exc)}", file=sys.stderr)
+        return 2

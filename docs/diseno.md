@@ -1,12 +1,10 @@
-# Diseño de sigma-bench
+# Diseño de sigmabench
 
-Estado: primer tramo. Está implementado el esqueleto (el código no importa aún ninguna dependencia
-de runtime) y un evaluador de juguete. El motor Sigma real y el lector EVTX real son interfaces
-todavía sin adaptador.
-
-Motor futuro: un evaluador propio sobre el AST de condiciones de pySigma, con los pipelines
-`pysigma-pipeline-sysmon` y `pysigma-pipeline-windows` (no se usa el backend SQLite). Lector
-futuro: `evtx` 0.15.0, solo en rueda binaria. Ver `dependencias-propuestas.md`.
+Estado: segundo tramo. Además del esqueleto y del evaluador de juguete, están integrados el motor
+real `pysigma-ast` (evaluador propio sobre el AST de condiciones de pySigma, con los pipelines
+`pysigma-pipeline-sysmon` y `pysigma-pipeline-windows`; no se usa el backend SQLite) y el lector
+real `evtx` (`evtx` 0.15.0, solo en rueda binaria). Los valores por defecto de la CLI siguen
+siendo `toy`/`json`. Ver `dependencias-propuestas.md` y las decisiones 16–28.
 
 ## Objetivo
 
@@ -26,21 +24,39 @@ muestras + etiquetas -> [lector] -> eventos (dicts) -> [motor] -> reglas dispara
                                              runner -> metrics -> report (JSON, Markdown)
 ```
 
-## Módulos (`src/sigma_bench/`)
+## Módulos (`src/sigmabench/`)
 
 | Módulo | Responsabilidad | Dependencias externas |
 |---|---|---|
 | `labeling.py` | Descubre muestras y deduce etiquetas de la ruta; lee el fichero lateral; interpreta las etiquetas `attack.*` de las reglas; compara etiqueta de regla con etiqueta de muestra. | ninguna |
-| `interfaces.py` | `RuleEngine` y `EventReader` (Protocol). | ninguna |
-| `models.py` | `Sample`, `RuleInfo`, `Event`. | ninguna |
-| `runner.py` | Aplica lector y motor a cada muestra; un fichero ilegible queda con `error` y no aborta. | ninguna |
-| `metrics.py` | Calcula las métricas por etiqueta y por regla. | ninguna |
-| `report.py` | Construye el informe (dict), lo serializa a JSON y a Markdown; huellas SHA-256. | ninguna |
-| `cli.py` | `sigma-bench run` y `sigma-bench labels` (argparse). | ninguna |
+| `interfaces.py` | `RuleEngine` y `EventReader` (Protocol), más los opcionales `CountsSkipped`, `ReportsExclusions`, `ReportsVariantHits` y `ReportsVariantFailures`. | ninguna |
+| `models.py` | `Sample`, `RuleInfo`, `ExcludedRule`, `Event`. | ninguna |
+| `runner.py` | Aplica lector y motor a cada muestra; un fichero ilegible queda con `error` y no aborta. Recoge registros saltados y disparos por variante; avisa del progreso. | ninguna |
+| `metrics.py` | Calcula las métricas por etiqueta y por regla, el desglose por origen/status/level y los registros saltados. | ninguna |
+| `report.py` | Construye el informe (dict), lo serializa a JSON y a Markdown; huellas SHA-256; atribución. | ninguna |
+| `cli.py` | `sigmabench run` y `sigmabench labels` (argparse); `--inputs-meta`; versiones. | ninguna directa (importa los adaptadores) |
 | `toy.py` | Evaluador de juguete y lector JSON, solo para pruebas. No es Sigma. | ninguna |
+| `sigma_eval.py` | Compila condiciones del AST de pySigma a predicados (decisión 19). | `pysigma` |
+| `pysigma_engine.py` | Motor `pysigma-ast`: carga, exclusiones con motivo, variantes A/B, fallos por variante y prefiltro (decisiones 18, 20, 24, 28 y 29). | `pysigma`, pipelines |
+| `evtx_reader.py` | Lector `evtx`: aplanado (decisión 16) y registros corruptos (decisión 17). | `evtx` |
 
-Adaptadores futuros (aún no existen): el evaluador sobre el AST de pySigma (implementa `RuleEngine`) y
-`evtx_reader.py` (implementa `EventReader`). Se registran en `ENGINES` y `READERS` de `cli.py`.
+Los adaptadores reales se registran en `ENGINES` (`toy`, `pysigma-ast`) y `READERS` (`json`,
+`evtx`) de `cli.py`; el resto del banco no los importa.
+
+### CLI
+
+```
+sigmabench run --engine pysigma-ast --reader evtx --rules <reglas> --samples <conjunto> \
+    [--labels <algo>.labels.json] [--inputs-meta <meta.json>] --out <dir>
+```
+
+- `--inputs-meta` (decisión 23): objeto JSON con lista blanca `rules_release` (nombre corto,
+  `[A-Za-z0-9._-]`), `rules_zip_sha256` (64 hex) y `dataset_commit` (40 hex). Clave desconocida,
+  valor que no sea texto o formato inválido -> salida 2. Si hay sidecar y su commit difiere del
+  declarado -> salida 2. Son valores **declarados, no verificados** (van en
+  `inputs.declared_meta`); lo verificado sigue siendo `rules_digest_sha256`.
+- Progreso por stderr (`cargando reglas...`, `reglas evaluadas: N; excluidas: M` y
+  `[i/n] ruta` por muestra); stdout queda para el informe o el aviso final.
 
 ### Etiquetado (`labeling.py`)
 
@@ -68,7 +84,7 @@ cambien su huella):
 
 ```json
 {
-  "format": "sigma-bench-labels/1",
+  "format": "sigmabench-labels/1",
   "dataset": {"name": "EVTX-ATTACK-SAMPLES", "commit": "4ceed2f4706daf601c212a8f91c113dd85349a2c"},
   "status": "draft",
   "labels": {"Execution/ejemplo.evtx": ["T1059.001", "execution"]}
@@ -90,8 +106,20 @@ Comparación regla-muestra (`rule_matches_sample`):
 - Si la muestra tiene técnicas, se compara solo por técnica. Dos técnicas casan si son iguales o
   una es la padre de la otra (`T1059` casa con `T1059.001`; `T1059.001` no casa con `T1059.003`).
   Una regla sin etiquetas de técnica no es comparable en esa muestra.
-- Si la muestra solo tiene tácticas, se compara por táctica.
+- Si la muestra solo tiene tácticas, se compara por táctica: dos tácticas casan si son iguales o
+  equivalentes según la tabla de abajo (`tactics_match`).
 - Si la muestra no tiene etiquetas, no puntúa.
+
+Equivalencia de tácticas (decisión 26). ATT&CK dividió Defense Evasion y las reglas de SigmaHQ
+r2026-07-01 ya usan `attack.stealth` y `attack.defense-impairment`; ambas están en `TACTICS`. La
+tabla `TACTIC_EQUIVALENCES` de `labeling.py` es el único sitio donde se declara la equivalencia,
+simétrica y no transitiva: `defense-evasion` <-> {`stealth`, `defense-impairment`}. Así, una
+muestra de la carpeta «Defense Evasion» casa con reglas de cualquiera de las dos; una regla
+antigua `defense-evasion` casa con muestras de las tres; `stealth` y `defense-impairment` NO
+casan entre sí. Toda comparación de tácticas (`rule_matches_sample`, crédito por etiqueta y
+`rules_available`) pasa por `tactics_match`. El informe muestra la etiqueta de la muestra y
+vuelca la tabla en `inputs.tactic_equivalences`; la cobertura de `defense-evasion` es la unión de
+las dos tácticas nuevas y no es comparable con informes sin esa tabla.
 
 ### Interfaces
 
@@ -113,8 +141,51 @@ class EventReader(Protocol):
 Contrato: `load_rules` es determinista y deja las etiquetas `attack.*` ya convertidas en
 `RuleInfo`; `match` devuelve solo reglas con al menos un disparo; el lector aplana el evento al
 formato de campos que el motor espera (para Sigma/Windows, los campos de `EventData` más
-`EventID`, `Channel`, `Provider_Name`...). Esa aplanación es la parte delicada de la integración
-real y se documentará cuando exista el adaptador.
+`EventID`, `Channel`, `Provider_Name`...). El aplanado del lector `evtx` es el de la decisión 16.
+
+Protocolos opcionales (el ejecutor los detecta con `isinstance`):
+
+- `CountsSkipped` (lector): `records_skipped` de la última lectura (decisión 17).
+- `ReportsExclusions` (motor): `excluded`, las reglas cargadas pero no evaluadas con su motivo.
+- `ReportsVariantHits` (motor): `last_variant_hits`, `{variante: {rule_id: eventos}}` del último
+  `match`.
+- `ReportsVariantFailures` (motor): `variant_a_failed` y `variant_b_failed`, las reglas
+  evaluadas con una sola variante porque la otra falló, con id, tipo de error y motivo
+  (decisiones 28 y 29).
+
+### Variantes y fallos por variante (decisiones 20, 28 y 29)
+
+Cada regla `windows` se transforma con dos variantes: A (Sysmon y canales nativos) y B
+(auditoría de Windows). Una variante falla si su pipeline lanza una excepción al aplicarse o si
+no se puede compilar (`SigmaError`, `Unsupported` o una excepción inesperada); ningún fallo
+aborta la carga.
+
+- Si falla una variante y la otra es válida, la regla se evalúa solo con la válida y queda en
+  `variant_a_failed` (evaluada con B) o `variant_b_failed` (evaluada con A), con el tipo de error
+  (nombre de la excepción) y el motivo (código, como en las exclusiones).
+- «B no transforma» (el pipeline de auditoría no cambia el logsource) es un descarte normal de B,
+  no un fallo: no entra en ninguna lista.
+- Una variante que compila pero no añade condición de `Channel`/`EventID` no es evaluable, pero
+  tampoco es un fallo.
+- Si no queda ninguna variante evaluable, la regla se excluye con el motivo de A, si A falló
+  (`no_soportado`, `keywords`...); si no, con `error_pipeline` (falló B y A no tiene motivo
+  propio, o el motivo de A es un error de pipeline); y si no falló ninguna, con
+  `logsource_sin_mapeo`.
+
+### Lector `evtx` (decisiones 16 y 17)
+
+- Aplanado: `<Data Name=X>` da la clave `X`; los `Data` sin nombre, la lista `Data`. Un
+  `<Data Name="Data">` es la clave `Data`, así que se acumula, en orden de documento, en esa misma
+  lista (un nombre repetido da lista); el prefijo `EventData.X` queda solo para los choques con
+  las claves de System. Una clave de `UserData` igual a una de `EventData` también se acumula en
+  lista, como un nombre repetido.
+- Un registro que falla (excepción de la biblioteca o del aplanado) se salta y se cuenta en
+  `records_skipped`. Los pánicos de Rust (`pyo3_runtime.PanicException`, que hereda de
+  `BaseException`) se tratan igual: en la apertura, `ValueError`; en un registro, registro
+  saltado. Nunca se capturan `KeyboardInterrupt`, `SystemExit` ni `GeneratorExit`.
+- Tope de fallos consecutivos (`MAX_CONSECUTIVE_FAILURES`): al alcanzarlo el lector lanza
+  `ValueError` a mitad de la lectura y la muestra queda **con error**; los eventos ya leídos de
+  esa muestra se descartan (no cuentan disparos), igual que si fallasen todos los registros.
 
 ## Métricas
 
@@ -123,10 +194,12 @@ Sea M el conjunto de muestras sin error.
 **Por etiqueta** (técnica o táctica por separado): `samples` = todas las muestras con la etiqueta,
 también las que dieron error; `samples_errored` = las erróneas (cuentan como no detectadas, así
 que una etiqueta cuyas muestras fallan sigue en el denominador de cobertura); `samples_detected` =
-las de M que disparan alguna regla que **declara esa etiqueta** (con padre/hijo para técnicas)
+las de M que disparan alguna regla que **declara esa etiqueta** (con padre/hijo para técnicas y
+la tabla de equivalencias para tácticas)
 **y** es comparable con la muestra (`rule_matches_sample` es `True`; `None` no da crédito, y una
 regla de otra técnica no puntúa por la táctica compartida); `detected` = `samples_detected > 0`;
-`rules_available` = reglas cargadas que declaran la etiqueta (no depende de la muestra);
+`rules_available` = reglas evaluadas que declaran la etiqueta o una táctica equivalente (no
+depende de la muestra);
 `detecting_rules` = qué reglas lo consiguieron. `rules_available = 0` separa «no hay regla» de
 «hay regla y no dispara».
 
@@ -136,11 +209,22 @@ regla es comparable y la etiqueta NO coincide (los casos en que un disparo conta
 off_target, dispare o no); `off_target_rate = off_target / off_target_opportunities`, `null` si el
 denominador es 0. Es análoga en forma a una tasa de falsos positivos, pero **no lo es** (es una señal de ruido o
 solapamiento): las muestras son ataques, no tráfico benigno. Los disparos en muestras sin etiqueta o no comparables
-se cuentan aparte en `unscored`. El informe incluye además `status` y `level` de la regla si los
-trae (`null` si no).
+se cuentan aparte en `unscored`. El informe incluye además `origin` (carpeta de primer nivel),
+`status` y `level` de la regla si los trae (`null` si no) y, con un motor que desglosa por
+variante, `variants` = `{"A": {"samples", "events"}, "B": {...}}`: muestras de M y eventos en que
+dispara cada variante de pipeline (la regla dispara si casa alguna, sin contar doble; `null` con
+el motor de juguete). Una variante que la regla no tiene vale `null` (en el Markdown, «—»), no
+`{"samples": 0, "events": 0}`: así se distingue de una variante que existe y no dispara.
+
+Solo cuentan las reglas **evaluadas** (decisión 18): `rules_available`, `rules_count` y todos los
+denominadores ignoran las excluidas, que se listan aparte en `inputs.rules_excluded`.
 
 **Resumen**: técnicas y tácticas detectadas sobre las presentes en el conjunto, más recuentos de
-muestras etiquetadas, sin etiquetar y con error.
+muestras etiquetadas, sin etiquetar y con error; `records_skipped` (registros ilegibles saltados,
+sumados en todas las muestras, también las erróneas); `samples_partial` (rutas de las muestras sin
+error con `records_skipped > 0`); `rules_breakdown` = `{origin|status|level: {valor: {"rules",
+"rules_fired", "rules_with_hits"}}}` de las reglas evaluadas (`"(sin valor)"` si la regla no trae
+el campo).
 
 ### Límites (también van dentro de cada informe, clave `limitations`)
 
@@ -156,8 +240,15 @@ muestras etiquetadas, sin etiquetar y con error.
 - Una técnica no detectada puede deberse a falta de regla, a un fallo del adaptador (campos mal
   aplanados) o a una etiqueta de muestra incorrecta.
 - Las etiquetas de muestra se toman como verdad; no se verifican.
-- Los resultados dependen del motor y del lector (campos `engine` y `reader` del informe). El
-  evaluador de juguete no dice nada sobre Sigma real.
+- Las tácticas equivalentes (`inputs.tactic_equivalences`) casan entre sí; la cobertura de
+  `defense-evasion` no es comparable con informes sin esa tabla.
+- Los resultados dependen del motor y del lector (campos `engine` y `reader` del informe;
+  versiones en `inputs.versions`). El evaluador de juguete no dice nada sobre Sigma real.
+- Con un motor real se añaden: solo se evalúan reglas `product: windows` que el evaluador
+  entiende; la variante B sobredispara porque 4688 no trae algunos campos (decisión 20); y la
+  atribución de reglas (SigmaHQ, DRL 1.1, con enlace a la release declarada) y del conjunto
+  (GPL-3.0). En el JSON la atribución va en `limitations`; en el Markdown sale una sola vez, en
+  la sección «Atribución», y no se repite en «Límites».
 
 ## Formato del informe JSON (`schema_version` "2.0")
 
@@ -169,7 +260,7 @@ ordenan por su ruta relativa en texto POSIX, igual en Windows y en Linux.
 ```json
 {
   "schema_version": "2.0",
-  "tool": {"name": "sigma-bench", "version": "0.1.0"},
+  "tool": {"name": "sigmabench", "version": "0.1.0"},
   "engine": "toy",
   "reader": "json",
   "inputs": {
@@ -182,54 +273,99 @@ ordenan por su ruta relativa en texto POSIX, igual en Windows y en Linux.
     "labels_status": null,                // con sidecar: "draft" | "frozen"
     "labels_dataset_commit": null,        // con sidecar: 40 hex
     "samples_missing_from_labels": null,  // con sidecar: nº de muestras ausentes
-    "benign_corpus": null                 // siempre null: no se mide la tasa de FP
+    "benign_corpus": null,                // siempre null: no se mide la tasa de FP
+    "tactic_equivalences": {              // tabla aplicada (decisión 26), simétrica
+      "defense-evasion": ["defense-impairment", "stealth"],
+      "defense-impairment": ["defense-evasion"], "stealth": ["defense-evasion"]
+    },
+    "versions": {"python": "3.13.5"},     // + pysigma y pipelines (pysigma-ast), evtx (evtx)
+    "rules_excluded": null,               // pysigma-ast: {"count", "by_reason", "rules"}
+    "rules_variant_a_failed": null,       // pysigma-ast: {"count", "by_reason", "rule_ids", "rules"}
+    "rules_variant_b_failed": null,       // pysigma-ast: igual que el de A (decisión 29)
+    "declared_meta": null                 // --inputs-meta: valores declarados, no verificados
   },
   "summary": {
     "samples_labelled": 4, "samples_unlabelled": 2, "samples_errored": 1,
     "techniques_total": 3, "techniques_detected": 2, "technique_detection_rate": 0.6667,
-    "tactics_total": 3, "tactics_detected": 3, "tactic_detection_rate": 1.0
+    "tactics_total": 3, "tactics_detected": 3, "tactic_detection_rate": 1.0,
+    "records_skipped": 0, "samples_partial": [],
+    "rules_breakdown": {"origin": {"(sin valor)": {"rules": 4, "rules_fired": 3,
+                                                   "rules_with_hits": 3}},
+                        "status": {"...": {}}, "level": {"...": {}}}
   },
   "labels": [
     {"label": "T1218.011", "kind": "technique", "samples": 1, "samples_errored": 0,
      "samples_detected": 0, "detected": false, "rules_available": 0, "detecting_rules": []}
   ],
   "rules": [
-    {"rule_id": "toy-whoami", "title": "whoami", "status": null, "level": null, "hits": 1,
-     "off_target": 1, "unscored": 1, "fired_samples": 3, "off_target_opportunities": 3,
-     "off_target_rate": 0.3333}
+    {"rule_id": "toy-whoami", "title": "whoami", "origin": null, "status": null, "level": null,
+     "hits": 1, "off_target": 1, "unscored": 1, "fired_samples": 3,
+     "off_target_opportunities": 3, "off_target_rate": 0.3333, "variants": null}
   ],
   "samples": [
     {"path": "Execution/T1059.001_powershell/events.json", "techniques": ["T1059.001"],
-     "tactics": ["execution"], "events": 2, "fired_rules": {"toy-ps-enc": 1, "toy-whoami": 1},
-     "error": null}
+     "tactics": ["execution"], "events": 2, "records_skipped": 0,
+     "fired_rules": {"toy-ps-enc": 1, "toy-whoami": 1}, "error": null}
   ],
   "limitations": ["..."]
 }
 ```
 
+Con `pysigma-ast`, `inputs.rules_excluded` es
+`{"count": N, "by_reason": {"motivo": n}, "rules": [{"rule_id", "source", "reason"}]}`, ordenada
+por ruta relativa; solo ids y rutas relativas, sin el detalle del error. `rules_count` cuenta
+solo las evaluadas. Motivos: `producto_no_windows`, `error_parseo`, `filtro` (documento de filtro
+de Sigma, no es una regla), `correlacion_agregacion`, `status_deprecated`, `status_unsupported`,
+`sin_id`, `id_duplicado`, `logsource_sin_mapeo`, `error_pipeline` (no queda ninguna variante
+evaluable y al menos una falló con error de pipeline, o A no tiene motivo propio y falló B),
+`no_soportado`, `keywords`, `placeholder` y `regex_invalido`.
+
+`inputs.rules_variant_a_failed` e `inputs.rules_variant_b_failed` tienen el mismo formato:
+`{"count": N, "by_reason": {"motivo": n}, "rule_ids": [...], "rules": [{"rule_id",
+"error_type", "reason"}]}`, ordenados por id. Son reglas que sí se evalúan, pero solo con la otra
+variante (A falló: solo B; B falló: solo A). Es un modo degradado visible, no una exclusión.
+`rule_ids` se conserva de la decisión 28; `by_reason` y `rules` son añadidos (decisión 29). El
+detalle del error no va al informe, porque puede citar campos o valores de la regla. En el
+Markdown, la línea de A lista los ids; la de B, solo el recuento por motivo.
+
 La versión 2.0 renombra `scorable_samples` a `off_target_opportunities` (con otro significado),
 añade `samples_errored` por etiqueta, `status`/`level` por regla y las claves nuevas de `inputs`.
+Las claves del motor real (`inputs.versions`, `inputs.rules_excluded`,
+`inputs.rules_variant_a_failed`, `inputs.rules_variant_b_failed`, `inputs.declared_meta`,
+`summary.records_skipped`, `summary.samples_partial`, `summary.rules_breakdown`,
+`rules[].origin`, `rules[].variants`, `samples[].records_skipped`) y `inputs.tactic_equivalences`
+(decisión 26) son añadidos: el esquema sigue en 2.0.
 
 Reglas de compatibilidad: añadir claves no cambia la versión; quitar o cambiar el significado de
 una clave sube la versión mayor. Las tasas son `null` cuando el denominador es 0.
 `rules_digest_sha256` cubre los sufijos `.json`, `.yml` y `.yaml` del directorio de reglas.
 
-El informe Markdown contiene el mismo contenido en tablas, más la sección de límites.
+El informe Markdown contiene el mismo contenido en tablas, más la sección de límites (y, con un
+motor real, la de atribución). La tabla
+por regla solo lista las reglas que disparan en alguna muestra (todas van en el JSON), y las
+excluidas solo aparecen como recuento por motivo. Con un motor real y sin un fichero de
+etiquetas `frozen`, el Markdown empieza con `# Informe sigmabench — PROVISIONAL / NO OFICIAL` y
+una cita que explica por qué (sin sidecar: solo por táctica; con sidecar `draft`: etiquetas sin
+firmar).
 
 ### Informe de ejemplo
 
 `informe-ejemplo.md` e `informe-ejemplo.json` se generaron ejecutando la CLI **solo sobre
 `tests/fixtures`** (reglas y muestras de juguete, sin sidecar) y no contienen rutas absolutas. Son
-una demostración del formato, no un resultado: el motor es de juguete y el informe real esperará a
-las etiquetas congeladas y al motor real.
+una demostración del formato, no un resultado: el motor es de juguete y el informe oficial esperará
+a las etiquetas congeladas.
+
+`resultados/2026-12-19-tacticas-provisional.{json,md}` es el informe real PROVISIONAL de la
+decisión 21 (motor `pysigma-ast`, lector `evtx`, solo por táctica y sin sidecar). No es un
+resultado oficial y el README no lo cita como tal.
 
 ## Reproducibilidad
 
 Mismo conjunto + mismas reglas + mismas etiquetas + misma versión de motor y lector => mismo
-informe. Cuando existan adaptadores reales, el informe deberá incluir la versión de pySigma y del lector (campo nuevo en
-`engine`/`reader` o en `inputs`, sin romper el esquema).
+informe. Las versiones de python, pySigma, los pipelines y `evtx` van en `inputs.versions`
+(`engine` y `reader` siguen siendo cadenas). La comprobación de cierre de una ejecución real es
+repetirla y comparar los dos JSON y los dos Markdown byte a byte (decisión 24).
 
 ## Fuera de alcance de este tramo
 
-Evaluador sobre el AST de pySigma, lector EVTX real, propuesta y congelación del sidecar de
-técnicas, corpus benigno, comparación entre ejecuciones, CI.
+Congelación del sidecar de técnicas, corpus benigno, comparación entre ejecuciones, CI.

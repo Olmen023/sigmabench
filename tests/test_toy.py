@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 
-from sigma_bench.toy import JsonEventReader, ToyRuleEngine
+from sigmabench.toy import JsonEventReader, ToyRuleEngine
 
 
 def test_toy_engine_counts_events_and_is_case_insensitive(tmp_path: Path) -> None:

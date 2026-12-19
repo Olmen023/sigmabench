@@ -4,16 +4,18 @@ from pathlib import Path
 
 import pytest
 
-from sigma_bench.labeling import (
+from sigmabench.labeling import (
+    TACTIC_EQUIVALENCES,
     discover_samples,
     labels_from_path,
     labels_from_sigma_tags,
     load_sidecar,
     missing_from_sidecar,
     rule_matches_sample,
+    tactics_match,
     techniques_match,
 )
-from sigma_bench.models import RuleInfo, Sample
+from sigmabench.models import RuleInfo, Sample
 
 
 def test_path_gives_technique_and_tactic() -> None:
@@ -76,6 +78,46 @@ def test_rule_sample_comparison_levels() -> None:
     assert rule_matches_sample(_rule({"T1033"}, {"discovery"}), _sample(set(), set())) is None
 
 
+def test_new_attack_tactics_are_known() -> None:
+    _, tactics = labels_from_sigma_tags(["attack.stealth", "attack.defense-impairment"])
+    assert tactics == {"stealth", "defense-impairment"}
+
+
+def test_tactic_equivalence_table_is_symmetric() -> None:
+    for a, others in TACTIC_EQUIVALENCES.items():
+        assert a not in others
+        for b in others:
+            assert a in TACTIC_EQUIVALENCES[b]
+            assert tactics_match(a, b) and tactics_match(b, a)
+
+
+def test_defense_evasion_sample_matches_split_tactic_rules() -> None:
+    sample = _sample(set(), {"defense-evasion"})
+    assert rule_matches_sample(_rule(set(), {"stealth"}), sample) is True
+    assert rule_matches_sample(_rule(set(), {"defense-impairment"}), sample) is True
+    assert rule_matches_sample(_rule(set(), {"execution"}), sample) is False
+
+
+def test_old_defense_evasion_rule_matches_split_tactic_samples() -> None:
+    rule = _rule(set(), {"defense-evasion"})
+    assert rule_matches_sample(rule, _sample(set(), {"stealth"})) is True
+    assert rule_matches_sample(rule, _sample(set(), {"defense-impairment"})) is True
+
+
+def test_stealth_and_defense_impairment_do_not_match_each_other() -> None:
+    # La tabla no lo dice: la equivalencia no es transitiva a través de defense-evasion.
+    assert "defense-impairment" not in TACTIC_EQUIVALENCES["stealth"]
+    assert not tactics_match("stealth", "defense-impairment")
+    assert (
+        rule_matches_sample(_rule(set(), {"stealth"}), _sample(set(), {"defense-impairment"}))
+        is False
+    )
+    assert (
+        rule_matches_sample(_rule(set(), {"defense-impairment"}), _sample(set(), {"stealth"}))
+        is False
+    )
+
+
 COMMIT = "4ceed2f4706daf601c212a8f91c113dd85349a2c"  # el mismo que usa el fixture make_sidecar
 SIDECAR = Callable[..., Path]
 
@@ -127,7 +169,7 @@ def test_sidecar_rejects_invalid_documents(
 
 
 def test_sidecar_rejects_duplicate_keys(tmp_path: Path) -> None:
-    head = f'{{"format": "sigma-bench-labels/1", "dataset": {{"name": "x", "commit": "{COMMIT}"}}, '
+    head = f'{{"format": "sigmabench-labels/1", "dataset": {{"name": "x", "commit": "{COMMIT}"}}, '
     exact = tmp_path / "a.labels.json"
     exact.write_text(
         head + '"status": "draft", "labels": {"a.json": ["T1033"], "a.json": []}}',

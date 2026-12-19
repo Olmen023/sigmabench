@@ -1,0 +1,14 @@
+title: Fixture - clave Run con campo sin equivalente en 4657
+id: 00000000-0000-4000-8000-000000000005
+status: test
+level: medium
+logsource:
+  category: registry_set
+  product: windows
+detection:
+  selection:
+    TargetObject|contains: '\CurrentVersion\Run'
+    User|endswith: '\SYSTEM'
+  condition: selection
+tags:
+  - attack.persistence

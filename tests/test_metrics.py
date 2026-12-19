@@ -1,9 +1,9 @@
 from pathlib import Path
 
-from sigma_bench.labeling import discover_samples
-from sigma_bench.metrics import Metrics, compute
-from sigma_bench.runner import RunResult, run
-from sigma_bench.toy import JsonEventReader, ToyRuleEngine
+from sigmabench.labeling import discover_samples
+from sigmabench.metrics import Metrics, compute
+from sigmabench.runner import RunResult, run
+from sigmabench.toy import JsonEventReader, ToyRuleEngine
 
 
 def _run_dir(rules: Path, samples: Path) -> RunResult:
@@ -79,6 +79,32 @@ def test_errored_samples_are_not_off_target_opportunities(tmp_path: Path) -> Non
     m = compute(_run_dir(rules, samples))
     other = {r.rule_id: r for r in m.rules}["o"]
     assert other.off_target_opportunities == 0
+
+
+def test_split_defense_evasion_tactics_count_and_detect(tmp_path: Path) -> None:
+    # Decisión 26: reglas stealth / defense-impairment cuentan y puntúan en la muestra de
+    # «Defense Evasion»; la regla defense-evasion antigua, en la de stealth; stealth e
+    # impairment no se cruzan.
+    rules, samples = tmp_path / "rules", tmp_path / "samples"
+    rules.mkdir()
+    for d in ("Defense Evasion", "Stealth", "Defense Impairment"):
+        (samples / d).mkdir(parents=True)
+        (samples / d / "e.json").write_text('[{"EventID": 1}]', encoding="utf-8")
+    for rid, tag in (("s", "stealth"), ("i", "defense-impairment"), ("d", "defense-evasion")):
+        (rules / f"{rid}.json").write_text(
+            f'{{"id": "{rid}", "tags": ["attack.{tag}"], "detection": {{"EventID": 1}}}}',
+            encoding="utf-8",
+        )
+    m = compute(_run_dir(rules, samples))
+    by = {x.label: x for x in m.labels if x.kind == "tactic"}
+    assert by["defense-evasion"].rules_available == 3
+    assert by["defense-evasion"].detecting_rules == ("d", "i", "s")
+    assert by["stealth"].rules_available == 2
+    assert by["stealth"].detecting_rules == ("d", "s")
+    assert by["defense-impairment"].detecting_rules == ("d", "i")
+    r = {x.rule_id: x for x in m.rules}
+    assert (r["s"].hits, r["s"].off_target) == (2, 1)  # off_target en Defense Impairment
+    assert (r["d"].hits, r["d"].off_target) == (3, 0)
 
 
 def test_rule_of_another_technique_gives_no_credit(tmp_path: Path) -> None:

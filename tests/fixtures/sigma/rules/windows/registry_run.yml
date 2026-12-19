@@ -1,0 +1,14 @@
+title: Fixture - clave Run
+id: 00000000-0000-4000-8000-000000000004
+status: test
+level: medium
+logsource:
+  category: registry_set
+  product: windows
+detection:
+  selection:
+    TargetObject|contains: '\CurrentVersion\Run'
+  condition: selection
+tags:
+  - attack.persistence
+  - attack.t1547.001

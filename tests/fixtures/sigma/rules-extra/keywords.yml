@@ -1,0 +1,10 @@
+title: Fixture - keywords
+id: 00000000-0000-4000-8000-000000000013
+status: test
+logsource:
+  product: windows
+  service: security
+detection:
+  keywords:
+    - 'algo en el mensaje'
+  condition: keywords

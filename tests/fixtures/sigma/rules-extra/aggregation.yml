@@ -1,0 +1,10 @@
+title: Fixture - agregación antigua
+id: 00000000-0000-4000-8000-000000000019
+status: test
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4625
+  condition: selection | count() by TargetUserName > 5

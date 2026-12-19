@@ -1,0 +1,10 @@
+title: Fixture - placeholder
+id: 00000000-0000-4000-8000-000000000017
+status: test
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    TargetUserName|expand: '%admins%'
+  condition: selection

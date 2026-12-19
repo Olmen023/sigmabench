@@ -1,0 +1,10 @@
+title: Fixture - modificador de marca de tiempo
+id: 00000000-0000-4000-8000-000000000015
+status: test
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    TimeCreated|hour: 3
+  condition: selection

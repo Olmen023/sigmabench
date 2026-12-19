@@ -2,15 +2,34 @@
   "engine": "toy",
   "inputs": {
     "benign_corpus": null,
+    "declared_meta": null,
     "labels_dataset_commit": null,
     "labels_digest_sha256": null,
     "labels_file_used": false,
     "labels_status": null,
     "rules_count": 4,
     "rules_digest_sha256": "b0b6c37812010a517932a78961be2d679d1c0953ebd4841195b1feb29ce5adef",
+    "rules_excluded": null,
+    "rules_variant_a_failed": null,
+    "rules_variant_b_failed": null,
     "samples_count": 6,
     "samples_digest_sha256": "322947667361bf80868044c957aa8f87bad9191dee464797335184538335a1c0",
-    "samples_missing_from_labels": null
+    "samples_missing_from_labels": null,
+    "tactic_equivalences": {
+      "defense-evasion": [
+        "defense-impairment",
+        "stealth"
+      ],
+      "defense-impairment": [
+        "defense-evasion"
+      ],
+      "stealth": [
+        "defense-evasion"
+      ]
+    },
+    "versions": {
+      "python": "3.13.5"
+    }
   },
   "labels": [
     {
@@ -92,7 +111,8 @@
     "Si una técnica no está detectada, puede faltar la regla (rules_available = 0), fallar el motor/lector o estar mal la etiqueta de la muestra: el informe no lo distingue más allá de rules_available.",
     "Las etiquetas de las muestras vienen de la ruta o de un fichero lateral y se toman como verdad; no se verifican.",
     "Las tácticas y las técnicas se puntúan por separado; una muestra con técnicas solo se compara por técnica.",
-    "Los resultados dependen del motor y del lector usados (campo 'engine' y 'reader')."
+    "Cada táctica casa con las que le asigna inputs.tactic_equivalences (la equivalencia no es transitiva); la etiqueta mostrada es la de la muestra y su cobertura no es comparable con informes sin esa tabla.",
+    "Los resultados dependen del motor y del lector usados (campo 'engine' y 'reader'; versiones en inputs.versions)."
   ],
   "reader": "json",
   "rules": [
@@ -103,10 +123,12 @@
       "off_target": 0,
       "off_target_opportunities": 3,
       "off_target_rate": 0.0,
+      "origin": null,
       "rule_id": "toy-clearlog",
       "status": null,
       "title": "Borrado del log de seguridad",
-      "unscored": 0
+      "unscored": 0,
+      "variants": null
     },
     {
       "fired_samples": 0,
@@ -115,10 +137,12 @@
       "off_target": 0,
       "off_target_opportunities": 4,
       "off_target_rate": 0.0,
+      "origin": null,
       "rule_id": "toy-lsass",
       "status": null,
       "title": "Acceso a lsass (nunca dispara en los fixtures)",
-      "unscored": 0
+      "unscored": 0,
+      "variants": null
     },
     {
       "fired_samples": 1,
@@ -127,10 +151,12 @@
       "off_target": 0,
       "off_target_opportunities": 3,
       "off_target_rate": 0.0,
+      "origin": null,
       "rule_id": "toy-ps-enc",
       "status": null,
       "title": "PowerShell codificado",
-      "unscored": 0
+      "unscored": 0,
+      "variants": null
     },
     {
       "fired_samples": 3,
@@ -139,10 +165,12 @@
       "off_target": 1,
       "off_target_opportunities": 3,
       "off_target_rate": 0.3333,
+      "origin": null,
       "rule_id": "toy-whoami",
       "status": null,
       "title": "whoami",
-      "unscored": 1
+      "unscored": 1,
+      "variants": null
     }
   ],
   "samples": [
@@ -153,6 +181,7 @@
         "toy-clearlog": 1
       },
       "path": "Defense Evasion/T1070.001_clear_logs/events.json",
+      "records_skipped": 0,
       "tactics": [
         "defense-evasion"
       ],
@@ -165,6 +194,7 @@
       "events": 1,
       "fired_rules": {},
       "path": "Defense Evasion/T1218.011_rundll32/events.json",
+      "records_skipped": 0,
       "tactics": [
         "defense-evasion"
       ],
@@ -179,6 +209,7 @@
         "toy-whoami": 1
       },
       "path": "Discovery/events.json",
+      "records_skipped": 0,
       "tactics": [
         "discovery"
       ],
@@ -192,6 +223,7 @@
         "toy-whoami": 1
       },
       "path": "Execution/T1059.001_powershell/events.json",
+      "records_skipped": 0,
       "tactics": [
         "execution"
       ],
@@ -204,6 +236,7 @@
       "events": 0,
       "fired_rules": {},
       "path": "Other/broken.json",
+      "records_skipped": 0,
       "tactics": [],
       "techniques": []
     },
@@ -214,14 +247,40 @@
         "toy-whoami": 1
       },
       "path": "Other/events.json",
+      "records_skipped": 0,
       "tactics": [],
       "techniques": []
     }
   ],
   "schema_version": "2.0",
   "summary": {
+    "records_skipped": 0,
+    "rules_breakdown": {
+      "level": {
+        "(sin valor)": {
+          "rules": 4,
+          "rules_fired": 3,
+          "rules_with_hits": 3
+        }
+      },
+      "origin": {
+        "(sin valor)": {
+          "rules": 4,
+          "rules_fired": 3,
+          "rules_with_hits": 3
+        }
+      },
+      "status": {
+        "(sin valor)": {
+          "rules": 4,
+          "rules_fired": 3,
+          "rules_with_hits": 3
+        }
+      }
+    },
     "samples_errored": 1,
     "samples_labelled": 4,
+    "samples_partial": [],
     "samples_unlabelled": 2,
     "tactic_detection_rate": 1.0,
     "tactics_detected": 3,
@@ -231,7 +290,7 @@
     "techniques_total": 3
   },
   "tool": {
-    "name": "sigma-bench",
+    "name": "sigmabench",
     "version": "0.1.0"
   }
 }

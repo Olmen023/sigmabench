@@ -1,0 +1,15 @@
+title: Fixture - logon remoto
+id: 00000000-0000-4000-8000-000000000002
+status: stable
+level: high
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4624
+    LogonType: 10
+  condition: selection
+tags:
+  - attack.lateral-movement
+  - attack.t1021.001

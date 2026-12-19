@@ -1,0 +1,10 @@
+title: Fixture - modificador desconocido
+id: 00000000-0000-4000-8000-000000000014
+status: test
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    TargetUserName|nosuchmodifier: 'x'
+  condition: selection

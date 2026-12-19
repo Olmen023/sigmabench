@@ -22,8 +22,8 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from sigma_bench.labeling import labels_from_sigma_tags
-from sigma_bench.models import Event, RuleInfo
+from sigmabench.labeling import labels_from_sigma_tags
+from sigmabench.models import Event, RuleInfo
 
 
 def _opt_str(value: Any) -> str | None:

@@ -6,11 +6,11 @@ from typing import Any
 
 import pytest
 
-from sigma_bench.cli import main
-from sigma_bench.labeling import Sidecar
-from sigma_bench.metrics import Metrics
-from sigma_bench.report import SCHEMA_VERSION, build_report, digest_files, to_json, to_markdown
-from sigma_bench.runner import RunResult
+from sigmabench.cli import main
+from sigmabench.labeling import Sidecar
+from sigmabench.metrics import Metrics
+from sigmabench.report import SCHEMA_VERSION, build_report, digest_files, to_json, to_markdown
+from sigmabench.runner import RunResult
 
 MakeSidecar = Callable[..., Path]
 
@@ -79,6 +79,18 @@ def test_json_report_schema_keys(run_result: RunResult, metrics: Metrics) -> Non
         "labels_dataset_commit": None,
         "samples_missing_from_labels": None,
         "benign_corpus": None,
+        # Tabla de equivalencias de tácticas aplicada (decisión 26), también con el de juguete.
+        "tactic_equivalences": {
+            "defense-evasion": ["defense-impairment", "stealth"],
+            "defense-impairment": ["defense-evasion"],
+            "stealth": ["defense-evasion"],
+        },
+        # Claves del motor real: sin datos del motor de juguete quedan vacías o null.
+        "versions": {},
+        "rules_excluded": None,
+        "rules_variant_a_failed": None,
+        "rules_variant_b_failed": None,
+        "declared_meta": None,
     }
     assert {"samples_errored"} <= set(data["labels"][0])
     assert {"status", "level", "off_target_opportunities"} <= set(data["rules"][0])
@@ -106,6 +118,7 @@ def test_markdown_states_limits_and_misses(run_result: RunResult, metrics: Metri
     assert "Motor de juguete" in md
     assert "| T1218.011 | technique | 1 | 0 | 0 (NO) | 0 | - |" in md
     assert "Other/broken.json" in md
+    assert "la cobertura de `defense-evasion` es la unión de `defense-impairment` y `stealth`" in md
 
 
 def test_rates_computed_by_hand(run_result: RunResult, metrics: Metrics) -> None:
@@ -155,7 +168,7 @@ def test_cli_run_is_byte_identical_and_without_absolute_paths(
     assert tmp_path.as_posix() not in text
     data = json.loads(text)
     assert data["inputs"]["rules_count"] == 4
-    assert (d1 / "report.md").read_text(encoding="utf-8").startswith("# Informe sigma-bench")
+    assert (d1 / "report.md").read_text(encoding="utf-8").startswith("# Informe sigmabench")
 
 
 def test_cli_run_with_sidecar_reports_it_and_warns(

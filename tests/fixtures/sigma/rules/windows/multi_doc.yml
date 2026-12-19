@@ -1,0 +1,19 @@
+action: global
+title: Fixture - dos reglas en un fichero
+status: test
+level: low
+logsource:
+  product: windows
+  service: system
+---
+id: 00000000-0000-4000-8000-000000000007
+detection:
+  selection:
+    EventID: 7045
+  condition: selection
+---
+id: 00000000-0000-4000-8000-000000000008
+detection:
+  selection:
+    EventID: 7036
+  condition: selection

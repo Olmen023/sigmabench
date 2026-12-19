@@ -1,3 +1,7 @@
 # El digest del fichero de etiquetas se calcula sobre bytes: no normalizar saltos de línea.
 *.labels.json -text
 tests/fixtures/** -text
+
+# Informes versionados: LF tras el checkout, idénticos byte a byte a lo que escribe la CLI.
+docs/resultados/** text eol=lf
+docs/informe-ejemplo.* text eol=lf

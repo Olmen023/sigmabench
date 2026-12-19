@@ -1,0 +1,9 @@
+title: Fixture - sin id
+status: test
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4720
+  condition: selection

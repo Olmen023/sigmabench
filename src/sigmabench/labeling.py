@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from sigma_bench.models import RuleInfo, Sample
+from sigmabench.models import RuleInfo, Sample
 
 TACTICS: frozenset[str] = frozenset(
     {
@@ -31,6 +31,9 @@ TACTICS: frozenset[str] = frozenset(
         "persistence",
         "privilege-escalation",
         "defense-evasion",
+        # División de Defense Evasion en ATT&CK, usada por SigmaHQ r2026-07-01 (decisión 26).
+        "stealth",
+        "defense-impairment",
         "credential-access",
         "discovery",
         "lateral-movement",
@@ -40,6 +43,30 @@ TACTICS: frozenset[str] = frozenset(
         "impact",
     }
 )
+
+# Único sitio donde se declaran tácticas equivalentes (decisión 26). Cada par vale en los dos
+# sentidos; la equivalencia NO es transitiva: `stealth` y `defense-impairment` no casan entre sí.
+_TACTIC_EQUIVALENT_PAIRS: tuple[tuple[str, str], ...] = (
+    ("defense-evasion", "stealth"),
+    ("defense-evasion", "defense-impairment"),
+)
+
+
+def _symmetric(pairs: Iterable[tuple[str, str]]) -> dict[str, frozenset[str]]:
+    out: dict[str, set[str]] = {}
+    for a, b in pairs:
+        out.setdefault(a, set()).add(b)
+        out.setdefault(b, set()).add(a)
+    return {k: frozenset(v) for k, v in sorted(out.items())}
+
+
+TACTIC_EQUIVALENCES: dict[str, frozenset[str]] = _symmetric(_TACTIC_EQUIVALENT_PAIRS)
+
+
+def tactics_match(a: str, b: str) -> bool:
+    """Igual, o equivalentes según `TACTIC_EQUIVALENCES`. Toda comparación de tácticas pasa aquí."""
+    return a == b or b in TACTIC_EQUIVALENCES.get(a, frozenset())
+
 
 _TECH_IN_PATH = re.compile(r"(?<![A-Za-z0-9])[Tt](\d{4})(?:\.(\d{3}))?(?![0-9])")
 _TECH_EXACT = re.compile(r"^[Tt](\d{4})(?:\.(\d{3}))?$")
@@ -72,7 +99,7 @@ def labels_from_path(rel_path: str) -> tuple[frozenset[str], frozenset[str]]:
     return frozenset(techniques), frozenset(tactics)
 
 
-SIDECAR_FORMAT = "sigma-bench-labels/1"
+SIDECAR_FORMAT = "sigmabench-labels/1"
 SIDECAR_STATUSES: frozenset[str] = frozenset({"draft", "frozen"})
 _COMMIT = re.compile(r"^[0-9a-fA-F]{40}$")
 
@@ -108,7 +135,7 @@ def load_sidecar(path: Path) -> Sidecar:
     """Lee un fichero lateral `<algo>.labels.json`.
 
     Formato:
-    `{"format": "sigma-bench-labels/1", "dataset": {"name": "...", "commit": "<40 hex>"},
+    `{"format": "sigmabench-labels/1", "dataset": {"name": "...", "commit": "<40 hex>"},
     "status": "draft"|"frozen", "labels": {"ruta/relativa": ["T1059.001", "execution"]}}`.
 
     Formato o estado desconocidos, claves repetidas (también tras normalizar `\\` a `/`), commit
@@ -231,7 +258,7 @@ def rule_matches_sample(rule: RuleInfo, sample: Sample) -> bool | None:
 
     True/False si son comparables; None si la regla no tiene etiquetas al nivel que tiene la
     muestra (no se puede puntuar). Si la muestra tiene técnicas se compara solo por técnica;
-    si solo tiene tácticas, por táctica.
+    si solo tiene tácticas, por táctica (con la tabla de equivalencias, `tactics_match`).
     """
     if sample.techniques:
         if not rule.techniques:
@@ -240,5 +267,5 @@ def rule_matches_sample(rule: RuleInfo, sample: Sample) -> bool | None:
     if sample.tactics:
         if not rule.tactics:
             return None
-        return bool(rule.tactics & sample.tactics)
+        return any(tactics_match(r, s) for r in rule.tactics for s in sample.tactics)
     return None

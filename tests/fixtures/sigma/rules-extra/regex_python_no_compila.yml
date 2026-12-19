@@ -1,0 +1,10 @@
+title: Fixture - regex que RE2 acepta y Python no
+id: 00000000-0000-4000-8000-000000000018
+status: test
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    TargetUserName|re: '\pL+'
+  condition: selection

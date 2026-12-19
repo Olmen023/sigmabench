@@ -1,0 +1,12 @@
+title: Fixture - correlación
+id: 00000000-0000-4000-8000-00000000001a
+status: test
+correlation:
+  type: event_count
+  rules:
+    - 00000000-0000-4000-8000-000000000002
+  group-by:
+    - TargetUserName
+  timespan: 5m
+  condition:
+    gte: 5

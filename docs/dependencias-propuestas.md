@@ -1,8 +1,12 @@
 # Dependencias y descargas
 
 Estado a 2026-12-19: dependencias resueltas y fijadas en `uv.lock` (con hashes de cada
-distribución) e instaladas con `uv sync`. El código todavía no importa `pysigma` ni `evtx`: el
-evaluador sobre el AST de pySigma y el lector EVTX son el tramo siguiente.
+distribución) e instaladas con `uv sync`. Las usa el código: `pysigma` y los dos pipelines, el
+motor `pysigma-ast` (`src/sigmabench/pysigma_engine.py` y `sigma_eval.py`); `evtx`, el lector
+`evtx` (`src/sigmabench/evtx_reader.py`). Se eligen con `--engine pysigma-ast --reader evtx`; la
+CLI importa esos módulos solo al crear ese motor o ese lector (importación diferida en
+`src/sigmabench/cli.py`), así que los valores por defecto (`toy`/`json`) no importan ninguna y
+funcionan aunque no estén instaladas (lo comprueba `tests/test_integracion.py`).
 
 Política de resolución (`[tool.uv]` en `pyproject.toml`):
 
@@ -26,9 +30,9 @@ changelog y repitiendo las pruebas del lector y del motor.
 Notas:
 
 - `pysigma` y los pipelines son LGPL. Se usan como dependencia instalada, sin copiar su código en el
-  repositorio, lo que es compatible con publicar `sigma-bench` bajo MIT; no se vendorizan.
+  repositorio, lo que es compatible con publicar `sigmabench` bajo MIT; no se vendorizan.
 - No se usa `pysigma-backend-sqlite`.
-- Las dependencias transitivas exactas (30 dependencias, 31 entradas en `uv.lock` contando el propio `sigma-bench`, entre ellas `pyyaml`, `pyparsing`,
+- Las dependencias transitivas exactas (30 dependencias, 31 entradas en `uv.lock` contando el propio `sigmabench`, entre ellas `pyyaml`, `pyparsing`,
   `requests`, `jinja2`, `jq`, `google-re2`) están en `uv.lock`.
 
 ## Desarrollo (grupo `dev`)
@@ -45,6 +49,16 @@ Notas:
 | Recurso | Licencia | Uso |
 |---|---|---|
 | SigmaHQ `sigma_all_rules.zip`, release `r2026-07-01` (publicada 2026-07-09), 3 172 748 bytes, SHA-256 `5725c91b5813587ad6a4b0b8e0233fa44348b1595f818d8b7fd39d6033385085` (coincide con el digest publicado en la release) | Detection Rule License (DRL) 1.1 | Corpus de reglas a evaluar. Se guarda fuera del repositorio y no se redistribuye; `core`/`core+` se reconstruyen filtrando por `status`/`level`. |
+
+Qué trae y qué no trae `sigma_all_rules.zip` (corrección de la decisión 8, comprobada sobre el zip
+extraído): «all rules» no es todo el repositorio de SigmaHQ.
+
+- Trae: `rules/` y `rules-emerging-threats/`, solo con `level` medium o superior y `status`
+  stable, test o experimental.
+- No trae: reglas `low` ni `informational`, `rules-threat-hunting`, `rules-placeholder` ni
+  `deprecated`.
+- Es, por tanto, el superconjunto de los paquetes `core*` de la release, no de todas las reglas
+  del repositorio. Las cifras del informe valen para ese subconjunto.
 
 ## Datos de evaluación
 

@@ -1,13 +1,12 @@
 [project]
-name = "sigma-bench"
+name = "sigmabench"
 version = "0.1.0"
 description = "Open benchmark harness for Sigma rules over ATT&CK-labelled event logs."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.13"
 authors = [{ name = "Olmen023" }]
-# El código actual aún no las importa: el evaluador sobre el AST de pySigma y el lector evtx
-# son el tramo siguiente. Ver docs/dependencias-propuestas.md.
+# Las usan el motor `pysigma-ast` y el lector `evtx`. Ver docs/dependencias-propuestas.md.
 dependencies = [
     "pysigma>=2.3,<3",
     "pysigma-pipeline-sysmon",
@@ -16,7 +15,7 @@ dependencies = [
 ]
 
 [project.scripts]
-sigma-bench = "sigma_bench.cli:main"
+sigmabench = "sigmabench.cli:main"
 
 [dependency-groups]
 dev = ["pytest", "mypy", "ruff"]
@@ -30,7 +29,7 @@ exclude-newer = "2026-12-05T00:00:00Z"
 no-build-package = ["evtx"]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/sigma_bench"]
+packages = ["src/sigmabench"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

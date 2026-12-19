@@ -1,0 +1,477 @@
+"""Informe en JSON (esquema versionado) y Markdown. Salida determinista: sin marcas de tiempo."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from sigmabench import __version__
+from sigmabench.labeling import TACTIC_EQUIVALENCES, Sidecar
+from sigmabench.metrics import BREAKDOWN_FIELDS, Metrics
+from sigmabench.models import ExcludedRule, VariantFailure
+from sigmabench.runner import RunResult
+
+SCHEMA_VERSION = "2.0"
+TOY_ENGINE = "toy"
+
+LIMITATIONS: tuple[str, ...] = (
+    "Un disparo fuera de la etiqueta esperada (off_target) NO es un falso positivo "
+    "demostrado: las muestras son ataques, no tráfico benigno, y un mismo ataque puede "
+    "ejercitar varias técnicas. off_target_rate = off_target / off_target_opportunities es "
+    "solo una señal de ruido o de solapamiento, no una tasa de falsos positivos.",
+    "No hay corpus benigno (inputs.benign_corpus es null): no se mide la tasa real de falsos "
+    "positivos ni la precisión.",
+    "Un informe con labels_status 'draft' no es un resultado oficial: las etiquetas aún no "
+    "están congeladas ni firmadas por el mantenedor.",
+    "'detectada' significa que una regla con la etiqueta correcta dispara en alguna muestra "
+    "etiquetada así; no prueba que la regla detecte la técnica en general.",
+    "Si una técnica no está detectada, puede faltar la regla (rules_available = 0), fallar el "
+    "motor/lector o estar mal la etiqueta de la muestra: el informe no lo distingue más allá "
+    "de rules_available.",
+    "Las etiquetas de las muestras vienen de la ruta o de un fichero lateral y se toman como "
+    "verdad; no se verifican.",
+    "Las tácticas y las técnicas se puntúan por separado; una muestra con técnicas solo se "
+    "compara por técnica.",
+    "Cada táctica casa con las que le asigna inputs.tactic_equivalences (la equivalencia no es "
+    "transitiva); la etiqueta mostrada es la de la muestra y su cobertura no es comparable con "
+    "informes sin esa tabla.",
+    "Los resultados dependen del motor y del lector usados (campo 'engine' y 'reader'; "
+    "versiones en inputs.versions).",
+)
+
+# Límites propios del motor real (decisiones 18 y 20).
+ENGINE_LIMITATIONS: tuple[str, ...] = (
+    "Solo se evalúan las reglas de logsource product 'windows' que el evaluador entiende; el "
+    "resto se excluye con motivo (inputs.rules_excluded) y no cuenta en rules_available ni en "
+    "ningún denominador.",
+    "Cada regla se evalúa con hasta dos variantes de pipeline: A (Sysmon y canales nativos de "
+    "Windows: sysmon_pipeline + windows_logsource_pipeline) y B (auditoría de Windows, eventos "
+    "4688/4657: windows_audit_pipeline + windows_logsource_pipeline; solo para las reglas cuyo "
+    "logsource transforma ese pipeline). El evento 4688 no trae ParentCommandLine, Hashes, "
+    "OriginalFileName ni IntegrityLevel, así que en B los filtros 'not' sobre esos campos no "
+    "filtran y B sobredispara, como en un SIEM real (disparos por variante en rules[].variants).",
+)
+
+SIGMAHQ_URL = "https://github.com/SigmaHQ/sigma"
+
+
+def digest_files(root: Path, suffixes: Iterable[str]) -> str:
+    """SHA-256 sobre (ruta relativa, contenido) de los ficheros con esos sufijos, ordenados."""
+    sufs = {s.lower() for s in suffixes}
+    h = hashlib.sha256()
+    base = root.resolve()
+    # Orden por la ruta en texto POSIX, igual en Windows y Linux (WindowsPath ignora mayúsculas).
+    for p in sorted(base.rglob("*"), key=lambda q: q.relative_to(base).as_posix()):
+        if p.is_file() and p.suffix.lower() in sufs:
+            h.update(p.relative_to(base).as_posix().encode("utf-8") + b"\0")
+            h.update(p.read_bytes() + b"\0")
+    return h.hexdigest()
+
+
+def digest_names(names: Iterable[str]) -> str:
+    h = hashlib.sha256()
+    for n in sorted(names):
+        h.update(n.encode("utf-8") + b"\0")
+    return h.hexdigest()
+
+
+def _rate(done: int, total: int) -> float | None:
+    return round(done / total, 4) if total else None
+
+
+def attribution(declared_meta: Mapping[str, str] | None) -> list[str]:
+    """Atribución de las reglas (DRL 1.1) y del conjunto (GPL-3.0) para un motor real."""
+    meta = declared_meta or {}
+    release = meta.get("rules_release")
+    if release:
+        rules = (
+            f"Reglas: SigmaHQ ({SIGMAHQ_URL}), release {release} "
+            f"({SIGMAHQ_URL}/releases/tag/{release}), con licencia Detection Rule License "
+            "(DRL) 1.1."
+        )
+    else:
+        rules = (
+            f"Reglas: SigmaHQ ({SIGMAHQ_URL}, releases en {SIGMAHQ_URL}/releases; release no "
+            "declarada), con licencia Detection Rule License (DRL) 1.1."
+        )
+    commit = meta.get("dataset_commit")
+    dataset = "Conjunto de muestras: EVTX-ATTACK-SAMPLES" + (
+        f" (commit {commit})" if commit else ""
+    )
+    return [
+        rules + " Las reglas no se redistribuyen: de cada regla evaluada el informe solo cita "
+        "su id, título, carpeta de origen, status y level (el Markdown, solo de las que "
+        "disparan, más el id de las evaluadas solo con la variante B); de cada regla evaluada "
+        "con una sola variante porque la otra falló, su id, tipo de error y motivo (solo el "
+        "JSON); y de cada excluida, su id, ruta relativa y motivo (solo el JSON).",
+        dataset + ", con licencia GPL-3.0. No se redistribuye: el informe solo contiene rutas "
+        "relativas y recuentos, nunca contenido de eventos.",
+    ]
+
+
+def _excluded(excluded: Sequence[ExcludedRule] | None) -> dict[str, Any] | None:
+    if excluded is None:
+        return None
+    items = sorted(excluded, key=lambda x: (x.source, x.rule_id, x.reason))
+    return {
+        "count": len(items),
+        "by_reason": dict(sorted(Counter(x.reason for x in items).items())),
+        "rules": [{"rule_id": x.rule_id, "source": x.source, "reason": x.reason} for x in items],
+    }
+
+
+def _variant_failed(failures: Sequence[VariantFailure] | None) -> dict[str, Any] | None:
+    """{"count", "by_reason", "rule_ids", "rules": [{rule_id, error_type, reason}]} (decisión 29).
+
+    `rule_ids` se conserva de la decisión 28 (quitarlo cambiaría el esquema 2.0); `rules` añade
+    el tipo de error y el motivo de cada id. El detalle del error no va al informe.
+    """
+    if failures is None:
+        return None
+    items = sorted(failures, key=lambda x: (x.rule_id, x.reason, x.error_type))
+    return {
+        "count": len(items),
+        "by_reason": dict(sorted(Counter(x.reason for x in items).items())),
+        "rule_ids": [x.rule_id for x in items],
+        "rules": [
+            {"rule_id": x.rule_id, "error_type": x.error_type, "reason": x.reason} for x in items
+        ],
+    }
+
+
+def build_report(
+    run: RunResult,
+    metrics: Metrics,
+    *,
+    engine: str,
+    reader: str,
+    rules_digest: str,
+    samples_digest: str,
+    sidecar: Sidecar | None,
+    versions: Mapping[str, str] | None = None,
+    excluded: Sequence[ExcludedRule] | None = None,
+    declared_meta: Mapping[str, str] | None = None,
+    variant_a_failed: Sequence[VariantFailure] | None = None,
+    variant_b_failed: Sequence[VariantFailure] | None = None,
+) -> dict[str, Any]:
+    info = {r.rule_id: r for r in run.rules}
+    td, tt = metrics.technique_coverage
+    cd, ct = metrics.tactic_coverage
+    limitations = list(LIMITATIONS)
+    if engine != TOY_ENGINE:
+        limitations += [*ENGINE_LIMITATIONS, *attribution(declared_meta)]
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "tool": {"name": "sigmabench", "version": __version__},
+        "engine": engine,
+        "reader": reader,
+        "inputs": {
+            "rules_count": len(run.rules),
+            "rules_digest_sha256": rules_digest,
+            "rules_excluded": _excluded(excluded),
+            # Reglas evaluadas solo con B porque falló A, y viceversa (decisiones 28 y 29).
+            "rules_variant_a_failed": _variant_failed(variant_a_failed),
+            "rules_variant_b_failed": _variant_failed(variant_b_failed),
+            "samples_count": metrics.samples_total,
+            "samples_digest_sha256": samples_digest,
+            "labels_file_used": sidecar is not None,
+            "labels_digest_sha256": sidecar.digest_sha256 if sidecar else None,
+            "labels_status": sidecar.status if sidecar else None,
+            "labels_dataset_commit": sidecar.dataset_commit if sidecar else None,
+            "samples_missing_from_labels": (
+                sum(1 for r in run.samples if r.sample.rel_path not in sidecar.labels)
+                if sidecar
+                else None
+            ),
+            "benign_corpus": None,  # no se mide la tasa de falsos positivos
+            # Tabla de equivalencias de tácticas aplicada al comparar regla y muestra (decisión 26).
+            "tactic_equivalences": {k: sorted(v) for k, v in sorted(TACTIC_EQUIVALENCES.items())},
+            "versions": dict(sorted((versions or {}).items())),
+            # Valores declarados por quien ejecuta (--inputs-meta), no verificados.
+            "declared_meta": dict(sorted(declared_meta.items())) if declared_meta else None,
+        },
+        "summary": {
+            "samples_labelled": metrics.samples_labelled,
+            "samples_unlabelled": metrics.samples_unlabelled,
+            "samples_errored": metrics.samples_errored,
+            "techniques_total": tt,
+            "techniques_detected": td,
+            "technique_detection_rate": _rate(td, tt),
+            "tactics_total": ct,
+            "tactics_detected": cd,
+            "tactic_detection_rate": _rate(cd, ct),
+            "records_skipped": metrics.records_skipped,
+            "samples_partial": list(metrics.samples_partial),
+            "rules_breakdown": metrics.rules_breakdown,
+        },
+        "labels": [
+            {
+                "label": m.label,
+                "kind": m.kind,
+                "samples": m.samples,
+                "samples_errored": m.samples_errored,
+                "samples_detected": m.samples_detected,
+                "detected": m.detected,
+                "rules_available": m.rules_available,
+                "detecting_rules": list(m.detecting_rules),
+            }
+            for m in metrics.labels
+        ],
+        "rules": [
+            {
+                "rule_id": m.rule_id,
+                "title": m.title,
+                "origin": info[m.rule_id].origin,
+                "status": info[m.rule_id].status,
+                "level": info[m.rule_id].level,
+                "hits": m.hits,
+                "off_target": m.off_target,
+                "unscored": m.unscored,
+                "fired_samples": m.fired_samples,
+                "off_target_opportunities": m.off_target_opportunities,
+                "off_target_rate": _rate(m.off_target, m.off_target_opportunities),
+                "variants": m.variants,
+            }
+            for m in metrics.rules
+        ],
+        "samples": [
+            {
+                "path": r.sample.rel_path,
+                "techniques": sorted(r.sample.techniques),
+                "tactics": sorted(r.sample.tactics),
+                "events": r.event_count,
+                "records_skipped": r.records_skipped,
+                "fired_rules": dict(sorted(r.fired.items())),
+                "error": r.error,
+            }
+            for r in run.samples
+        ],
+        "limitations": limitations,
+    }
+
+
+def to_json(report: dict[str, Any]) -> str:
+    return json.dumps(report, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+
+
+def _pct(v: float | None) -> str:
+    return "n/d" if v is None else f"{v * 100:.1f} %"
+
+
+def _cell(text: Any) -> str:
+    """Texto seguro dentro de una celda de tabla Markdown."""
+    return str(text).replace("|", "\\|").replace("\n", " ")
+
+
+def _labels_line(inp: dict[str, Any]) -> str:
+    if not inp["labels_file_used"]:
+        return "solo por ruta (sin fichero de etiquetas)"
+    return (
+        f"fichero `{inp['labels_status']}` (sha256 `{inp['labels_digest_sha256'][:12]}`, "
+        f"conjunto `{inp['labels_dataset_commit'][:12]}`); "
+        f"{inp['samples_missing_from_labels']} muestras sin entrada en el fichero"
+    )
+
+
+def is_provisional(report: dict[str, Any]) -> bool:
+    """Un motor real sin fichero de etiquetas `frozen` no da un resultado oficial."""
+    return bool(report["engine"] != TOY_ENGINE and report["inputs"]["labels_status"] != "frozen")
+
+
+def _provisional_header(report: dict[str, Any]) -> list[str]:
+    inp, s = report["inputs"], report["summary"]
+    if not inp["labels_file_used"]:
+        why = (
+            "Sin fichero lateral (sidecar) de técnicas: las etiquetas salen solo de la ruta de "
+            "cada muestra, así que el resultado es solo por táctica"
+        )
+        if s["techniques_total"]:
+            why += (
+                f" (las {s['techniques_total']} técnicas del resumen vienen de los pocos nombres "
+                "de fichero que llevan un ID; no son un etiquetado de técnicas)"
+            )
+        why += "."
+    else:
+        why = (
+            f"Las etiquetas vienen de un fichero lateral `{inp['labels_status']}`, aún no "
+            "congelado ni firmado por el mantenedor."
+        )
+    return [
+        "> **PROVISIONAL / NO OFICIAL.** " + why + " No es un resultado del banco; ver los "
+        "límites al final.",
+        "",
+    ]
+
+
+def _equivalence_lines(table: dict[str, list[str]]) -> list[str]:
+    """Una línea por táctica que agrupa a varias (p. ej. defense-evasion = stealth + impairment)."""
+    out = []
+    for tactic, others in table.items():
+        if len(others) < 2:
+            continue
+        union = ", ".join(f"`{o}`" for o in others[:-1]) + f" y `{others[-1]}`"
+        out.append(
+            f"- Equivalencias de tácticas: la cobertura de `{tactic}` es la unión de {union} "
+            f"(y de las reglas que aún declaran `{tactic}`); no es comparable con informes sin "
+            "esta tabla (`inputs.tactic_equivalences`)"
+        )
+    return out
+
+
+def _inputs_lines(report: dict[str, Any]) -> list[str]:
+    inp, s = report["inputs"], report["summary"]
+    lines = [
+        f"- Esquema: {report['schema_version']} · herramienta {report['tool']['version']}",
+        f"- Motor: `{report['engine']}` · lector: `{report['reader']}`",
+    ]
+    if inp["versions"]:
+        lines.append("- Versiones: " + ", ".join(f"{k} {v}" for k, v in inp["versions"].items()))
+    lines.append(
+        f"- Reglas evaluadas: {inp['rules_count']} (sha256 `{inp['rules_digest_sha256'][:12]}`)"
+    )
+    excluded = inp["rules_excluded"]
+    if excluded is not None:
+        reasons = ", ".join(f"{k} {v}" for k, v in excluded["by_reason"].items()) or "-"
+        lines.append(
+            f"- Reglas excluidas: {excluded['count']} ({reasons}); lista en "
+            "`inputs.rules_excluded` del JSON"
+        )
+    degraded = inp.get("rules_variant_a_failed")
+    if degraded is not None:
+        ids = ", ".join(f"`{r}`" for r in degraded["rule_ids"])
+        lines.append(
+            "- Reglas evaluadas solo con la variante B (falló A): "
+            f"{degraded['count']}" + (f" ({ids})" if ids else "")
+        )
+    degraded_b = inp.get("rules_variant_b_failed")
+    if degraded_b is not None:
+        reasons = ", ".join(f"{k} {v}" for k, v in degraded_b["by_reason"].items())
+        lines.append(
+            f"- Reglas evaluadas solo con la variante A (falló B): {degraded_b['count']}"
+            + (f" ({reasons})" if reasons else "")
+            + "; lista en `inputs.rules_variant_b_failed` del JSON"
+        )
+    lines += [
+        f"- Muestras: {inp['samples_count']} (sha256 `{inp['samples_digest_sha256'][:12]}`); "
+        f"etiquetadas {s['samples_labelled']}, sin etiquetar {s['samples_unlabelled']}, "
+        f"con error {s['samples_errored']}, parciales {len(s['samples_partial'])} "
+        f"({s['records_skipped']} registros ilegibles saltados)",
+        f"- Etiquetas: {_labels_line(inp)}",
+    ]
+    lines += _equivalence_lines(inp.get("tactic_equivalences") or {})
+    if inp["declared_meta"]:
+        lines.append(
+            "- Declarado (no verificado): "
+            + ", ".join(f"{k} `{v}`" for k, v in inp["declared_meta"].items())
+        )
+    return lines
+
+
+def _breakdown_lines(breakdown: dict[str, dict[str, dict[str, int]]] | None) -> list[str]:
+    if not breakdown:
+        return []
+    lines = ["", "## Reglas evaluadas por origen, status y level", ""]
+    lines += ["| Campo | Valor | Reglas | Disparan | Aciertan |", "|---|---|---:|---:|---:|"]
+    for name in BREAKDOWN_FIELDS:
+        for value, row in breakdown.get(name, {}).items():
+            lines.append(
+                f"| {name} | {_cell(value)} | {row['rules']} | {row['rules_fired']} "
+                f"| {row['rules_with_hits']} |"
+            )
+    return lines
+
+
+def _variant_cell(variants: dict[str, dict[str, int] | None] | None) -> str:
+    """`A: 1/3 · B: —`; «—» es una variante que la regla no tiene (no una que no dispara)."""
+    if variants is None:
+        return "-"
+    cells = [
+        f"{v}: —" if c is None else f"{v}: {c['samples']}/{c['events']}"
+        for v, c in variants.items()
+    ]
+    return " · ".join(cells) or "-"
+
+
+def to_markdown(report: dict[str, Any]) -> str:
+    s = report["summary"]
+    toy = report["engine"] == TOY_ENGINE
+    provisional = is_provisional(report)
+    title = "# Informe sigmabench" + (" — PROVISIONAL / NO OFICIAL" if provisional else "")
+    lines = [title, ""]
+    if toy:
+        lines += ["> Motor de juguete: no evalúa Sigma real; solo ejercita la tubería.", ""]
+    if provisional:
+        lines += _provisional_header(report)
+    lines += _inputs_lines(report)
+    lines += [
+        "",
+        "## Resumen",
+        "",
+        f"- Técnicas detectadas: {s['techniques_detected']}/{s['techniques_total']} "
+        f"({_pct(s['technique_detection_rate'])})",
+        f"- Tácticas detectadas: {s['tactics_detected']}/{s['tactics_total']} "
+        f"({_pct(s['tactic_detection_rate'])})",
+        "",
+        "## Por etiqueta",
+        "",
+        "| Etiqueta | Tipo | Muestras | Con error | Detectadas | Reglas disponibles "
+        "| Reglas que detectan |",
+        "|---|---|---:|---:|---:|---:|---|",
+    ]
+    for m in report["labels"]:
+        rules = ", ".join(f"`{r}`" for r in m["detecting_rules"]) or "-"
+        mark = "sí" if m["detected"] else "NO"
+        lines.append(
+            f"| {m['label']} | {m['kind']} | {m['samples']} | {m['samples_errored']} "
+            f"| {m['samples_detected']} ({mark}) "
+            f"| {m['rules_available']} | {rules} |"
+        )
+    lines += _breakdown_lines(s["rules_breakdown"])
+    fired = [r for r in report["rules"] if r["fired_samples"] > 0]
+    silent = len(report["rules"]) - len(fired)
+    # Un motor sin variantes de pipeline (p. ej. `toy`) no lleva la nota ni la columna.
+    with_variants = any(r["variants"] is not None for r in report["rules"])
+    intro = (
+        f"Reglas que disparan en alguna muestra: {len(fired)}; sin disparos: {silent} (todas "
+        "en el JSON)."
+    )
+    header = (
+        "| Regla | Título | Origen | Status | Level | Aciertos | Fuera de etiqueta "
+        "| Sin puntuar | Oportunidades fuera de etiqueta | Tasa fuera |"
+    )
+    rule = "|---|---|---|---|---|---:|---:|---:|---:|---:|"
+    if with_variants:
+        intro += " Variantes: muestras/eventos por variante de pipeline."
+        header += " Variantes |"
+        rule += "---|"
+    lines += ["", "## Por regla", "", intro, "", header, rule]
+    for r in fired:
+        row = (
+            f"| `{r['rule_id']}` | {_cell(r['title'])} | {_cell(r['origin'] or '-')} "
+            f"| {r['status'] or '-'} | {r['level'] or '-'} "
+            f"| {r['hits']} | {r['off_target']} | {r['unscored']} "
+            f"| {r['off_target_opportunities']} | {_pct(r['off_target_rate'])} |"
+        )
+        if with_variants:
+            row += f" {_variant_cell(r['variants'])} |"
+        lines.append(row)
+    errored = [x for x in report["samples"] if x["error"]]
+    if errored:
+        lines += ["", "## Muestras con error", ""]
+        lines += [f"- `{x['path']}`: {x['error']}" for x in errored]
+    partial = {x["path"]: x["records_skipped"] for x in report["samples"]}
+    if s["samples_partial"]:
+        lines += ["", "## Muestras parciales (registros ilegibles saltados)", ""]
+        lines += [f"- `{p}`: {partial[p]} registros saltados" for p in s["samples_partial"]]
+    credits = [] if toy else attribution(report["inputs"]["declared_meta"])
+    if credits:
+        lines += ["", "## Atribución", ""]
+        lines += [f"- {t}" for t in credits]
+    lines += ["", "## Límites de estas métricas", ""]
+    # La atribución va en su sección, no repetida en los límites.
+    lines += [f"- {t}" for t in report["limitations"] if t not in credits]
+    return "\n".join(lines) + "\n"
