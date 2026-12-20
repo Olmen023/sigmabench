@@ -246,6 +246,21 @@
     - No se tocan `labels/` ni `docs/resultados/`. Si aparece un error que altere cifras, se
       documenta y el informe se regenera con fecha nueva, sin sobrescribir el anterior.
 
+## Decisiones del 2026-12-20 (tramo 5: mutación de métricas, etiquetas y lector)
+
+37. **Tramo 5: segunda tanda de mutación, sobre el cálculo de cifras.** Lo decide el
+    orquestador. Con la orden vigente de usar solo trabajadores max y pro, no se consulta a
+    Fable; se mantiene el criterio de la 36.
+    - Al menos 30 mutantes manuales sobre `metrics.py` (casamiento, equivalencia de tácticas,
+      `off_target` y su denominador, tasas, `null` con denominador 0), `labeling.py` (etiquetas
+      por ruta y por sidecar, validación del sidecar) y `evtx_reader.py` (registros corruptos,
+      `records_skipped`).
+    - Cada superviviente queda con una prueba que lo mata o con su equivalencia justificada. El
+      registro se añade a `docs/mutaciones.md` como ronda 3.
+    - No se cambia el comportamiento. Si aparece un error real, se documenta y se para sin
+      corregirlo: corregirlo cambiaría cifras.
+    - Sin tocar `labels/`, `docs/resultados/` ni el esquema.
+
 ## Dudas abiertas
 
 - El autor de los commits locales lleva un correo personal: hay que decidir antes del primer push

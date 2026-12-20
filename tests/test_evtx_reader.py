@@ -144,6 +144,29 @@ def test_missing_optional_system_fields_are_omitted() -> None:
     assert event == {"EventID": 7}
 
 
+# --- ronda 3 de mutación (decisión 37) -----------------------------------------------------
+
+
+def test_event_id_forms_hex_separators_and_bool() -> None:
+    # Base autodetectada (`0x`) y separadores ASCII 0x1c-0x1f, que `str.strip` quita e `int` no.
+    assert flatten_record(_record({"EventID": "0x10"}))["EventID"] == 16
+    assert flatten_record(_record({"EventID": "\x1f4688\x1c"}))["EventID"] == 4688
+    with pytest.raises(ValueError, match="EventID"):
+        flatten_record(_record({"EventID": True}))
+
+
+def test_null_level_and_provider_without_name_are_omitted() -> None:
+    event = flatten_record(
+        {"Event": {"System": {"EventID": 7, "Level": None, "Provider": {"#attributes": {}}}}}
+    )
+    assert event == {"EventID": 7}
+
+
+def test_event_record_id_collision_goes_to_prefixed_key() -> None:
+    event = flatten_record(_record({}, EventData={"EventRecordID": "otro"}))
+    assert event["EventRecordID"] == 42 and event["EventData.EventRecordID"] == "otro"
+
+
 # --- lector con un parser falso (no hay .evtx en el repositorio) -------------------------
 
 

@@ -2,7 +2,8 @@ from pathlib import Path
 
 from sigmabench.labeling import discover_samples
 from sigmabench.metrics import Metrics, compute
-from sigmabench.runner import RunResult, run
+from sigmabench.models import RuleInfo, Sample
+from sigmabench.runner import RunResult, SampleResult, run
 from sigmabench.toy import JsonEventReader, ToyRuleEngine
 
 
@@ -129,3 +130,56 @@ def test_rule_of_another_technique_gives_no_credit(tmp_path: Path) -> None:
     assert by[("technique", "T1070.001")].rules_available == 0
     (rm,) = m.rules
     assert (rm.hits, rm.off_target, rm.off_target_opportunities) == (0, 1, 1)
+
+
+# --- ronda 3 de mutación (decisión 37) -----------------------------------------------------
+
+
+def _write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def test_parent_technique_rule_counts_and_detects_subtechnique(tmp_path: Path) -> None:
+    # Una regla de la técnica padre cuenta como disponible y detecta la subtécnica.
+    rules, samples = tmp_path / "rules", tmp_path / "samples"
+    _write(rules / "p.json", '{"id": "p", "tags": ["attack.t1059"], "detection": {"EventID": 1}}')
+    _write(samples / "T1059.001_x" / "e.json", '[{"EventID": 1}]')
+    m = compute(_run_dir(rules, samples))
+    (label,) = m.labels
+    assert (label.label, label.rules_available, label.detecting_rules) == ("T1059.001", 1, ("p",))
+
+
+def test_errored_labelled_sample_counts_as_labelled(tmp_path: Path) -> None:
+    rules, samples = tmp_path / "rules", tmp_path / "samples"
+    rules.mkdir()
+    _write(samples / "Execution" / "roto.json", "{ no es json")
+    m = compute(_run_dir(rules, samples))
+    assert (m.samples_labelled, m.samples_unlabelled, m.samples_errored) == (1, 0, 1)
+
+
+def test_breakdown_rules_with_hits_ignores_off_target_fires(tmp_path: Path) -> None:
+    # La regla dispara solo fuera de su etiqueta: cuenta en rules_fired, no en rules_with_hits.
+    rules, samples = tmp_path / "rules", tmp_path / "samples"
+    _write(
+        rules / "r.json", '{"id": "r", "tags": ["attack.discovery"], "detection": {"EventID": 1}}'
+    )
+    _write(samples / "Execution" / "e.json", '[{"EventID": 1}]')
+    m = compute(_run_dir(rules, samples))
+    assert m.rules_breakdown is not None
+    assert m.rules_breakdown["origin"] == {
+        "(sin valor)": {"rules": 1, "rules_fired": 1, "rules_with_hits": 0}
+    }
+
+
+def test_errored_sample_gives_no_credit_even_with_hits() -> None:
+    # `compute` no se fía de que una muestra con error venga sin disparos: no puntúa ni entra
+    # en el desglose por variante.
+    rule = RuleInfo("r", "r", frozenset(), frozenset({"execution"}), "r.json", variants=("A",))
+    sample = Sample("Execution/x.evtx", Path("x.evtx"), frozenset(), frozenset({"execution"}))
+    bad = SampleResult(sample, 0, {"r": 1}, error="ValueError: x", variant_fired={"A": {"r": 1}})
+    m = compute(RunResult([rule], [bad], variants_reported=True))
+    (label,) = m.labels
+    assert (label.samples_errored, label.samples_detected, label.detected) == (1, 0, False)
+    (rm,) = m.rules
+    assert (rm.fired_samples, rm.hits, rm.variants) == (0, 0, {})

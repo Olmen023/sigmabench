@@ -206,3 +206,43 @@ def test_samples_sorted_by_posix_string_not_by_path_object(tmp_path: Path) -> No
     for name in ("a.json", "B.json"):
         (tmp_path / name).write_text("[]", encoding="utf-8")
     assert [s.rel_path for s in discover_samples(tmp_path, (".json",))] == ["B.json", "a.json"]
+
+
+# --- ronda 3 de mutación (decisión 37) -----------------------------------------------------
+
+
+def test_path_technique_with_lowercase_t_is_normalized() -> None:
+    techs, _ = labels_from_path("Execution/t1059.001_x/events.evtx")
+    assert techs == {"T1059.001"}
+
+
+def test_path_technique_inside_a_word_is_not_a_technique() -> None:
+    techs, _ = labels_from_path("Execution/AT1059_x/ST1033.evtx")
+    assert techs == frozenset()
+
+
+def test_path_tactic_with_underscores() -> None:
+    _, tactics = labels_from_path("Defense_Evasion/x.evtx")
+    assert tactics == {"defense-evasion"}
+
+
+def test_sidecar_commit_is_lowercased(make_sidecar: SIDECAR) -> None:
+    side = load_sidecar(make_sidecar({}, dataset={"name": "x", "commit": COMMIT.upper()}))
+    assert side.dataset_commit == COMMIT
+
+
+def test_sidecar_rejects_commit_longer_than_40(make_sidecar: SIDECAR) -> None:
+    with pytest.raises(ValueError, match="40 caracteres"):
+        load_sidecar(make_sidecar({}, dataset={"name": "x", "commit": COMMIT + "a"}))
+
+
+def test_sidecar_tactic_labels_reach_the_sample(make_sidecar: SIDECAR, fixtures_dir: Path) -> None:
+    side = load_sidecar(make_sidecar({"Discovery/events.json": ["T1033", "discovery"]}))
+    samples = {s.rel_path: s for s in discover_samples(fixtures_dir / "samples", (".json",), side)}
+    disc = samples["Discovery/events.json"]
+    assert disc.techniques == {"T1033"} and disc.tactics == {"discovery"}
+
+
+def test_extension_match_ignores_case(tmp_path: Path) -> None:
+    (tmp_path / "x.JSON").write_text("[]", encoding="utf-8")
+    assert [s.rel_path for s in discover_samples(tmp_path, (".json",))] == ["x.JSON"]
