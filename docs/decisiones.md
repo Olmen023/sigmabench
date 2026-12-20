@@ -273,6 +273,19 @@
     Las condiciones de la 37 siguen igual: no se cambia `src/` y un error real se documenta y
     detiene el tramo.
 
+39. **Tramo 7: auditoría de robustez frente a entradas maliciosas.** Lo decide el orquestador,
+    a propuesta del coordinador. Tras el coste cuadrático de `clean_author`, se buscan costes
+    superlineales, ReDoS y recursión profunda en todo lo que lee entrada no confiable: YAML de
+    reglas, EVTX y JSON de juguete, sidecar, `--inputs-meta`, regex propias y regex de las reglas
+    (`re`, comodines).
+    - Cada caso lleva una prueba con límite de tiempo holgado (sin falsos positivos en CI).
+    - Si el riesgo es real: primero la prueba que falla y luego el arreglo mínimo, sin cambiar
+      cifras con datos reales; si las cambiara, se para y se documenta.
+    - Los riesgos inherentes que no se pueden cerrar sin dependencias nuevas (por ejemplo, el ReDoS
+      de una regex escrita por el autor de la regla, que Python no puede interrumpir) se
+      documentan en la nota de seguridad del README y en `docs/metodologia.md`.
+    - El registro va en `docs/robustez.md`.
+
 ## Dudas abiertas
 
 - El autor de los commits locales lleva un correo personal: hay que decidir antes del primer push

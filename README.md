@@ -107,6 +107,17 @@ run it on data you obtained from a source you trust, preferably in an isolated e
 treat malware sample collections as hostile. Report security problems privately (GitHub private
 vulnerability reporting, once the repository is public), not in a public issue.
 
+Robustness against hostile input is audited in [docs/robustez.md](docs/robustez.md): the
+tool's own regexes, wildcard matching and readers run in linear time, and deeply nested input is
+reported as an error instead of crashing the run. Two risks remain by design:
+
+- a rule's `re` value runs on Python's `re`, which has no timeout and cannot be interrupted, so
+  a catastrophic pattern such as `(a+)+$` can hang a run on a long field (exponential time);
+- `fieldref` compares every pair of elements when both fields are lists (quadratic time).
+
+Evaluate only rule sets you trust, such as a pinned SigmaHQ release, and wrap runs on untrusted
+rules or samples in an external timeout.
+
 ## Documentation (Spanish)
 
 - [docs/metodologia.md](docs/metodologia.md): methodology, what is measured and how, each claim tied to its decision.

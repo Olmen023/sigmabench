@@ -144,7 +144,10 @@ def load_sidecar(path: Path) -> Sidecar:
     """
     raw_bytes = path.read_bytes()
     name = path.name
-    data = json.loads(raw_bytes.decode("utf-8"), object_pairs_hook=_no_duplicates(name))
+    try:
+        data = json.loads(raw_bytes.decode("utf-8"), object_pairs_hook=_no_duplicates(name))
+    except RecursionError:  # decisión 39: entrada no válida (salida 2), no un fallo interno
+        raise ValueError(f"{name}: JSON demasiado anidado") from None
     if not isinstance(data, dict):
         raise ValueError(f"{name}: se esperaba un objeto JSON")
     if data.get("format") != SIDECAR_FORMAT:

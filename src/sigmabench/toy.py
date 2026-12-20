@@ -80,6 +80,8 @@ class ToyRuleEngine:
                 data = json.loads(p.read_text(encoding="utf-8"))
             except json.JSONDecodeError as exc:
                 raise ValueError(f"{p.name}: JSON no válido ({exc})") from exc
+            except RecursionError:  # decisión 39
+                raise ValueError(f"{p.name}: JSON demasiado anidado") from None
             if not isinstance(data, dict) or not isinstance(data.get("detection"), dict):
                 raise ValueError(f"{p.name}: se esperaba un objeto con 'detection' como objeto")
             techniques, tactics = labels_from_sigma_tags(data.get("tags", []))
@@ -118,13 +120,16 @@ class JsonEventReader:
 
     def read(self, path: Path) -> Iterator[Event]:
         text = path.read_text(encoding="utf-8")
-        if path.suffix.lower() == ".jsonl":
-            items: list[Any] = [json.loads(line) for line in text.splitlines() if line.strip()]
-        else:
-            loaded = json.loads(text)
-            if not isinstance(loaded, list):
-                raise ValueError(f"{path.name}: se esperaba una lista de eventos")
-            items = loaded
+        try:
+            if path.suffix.lower() == ".jsonl":
+                items: list[Any] = [json.loads(line) for line in text.splitlines() if line.strip()]
+            else:
+                loaded = json.loads(text)
+                if not isinstance(loaded, list):
+                    raise ValueError(f"{path.name}: se esperaba una lista de eventos")
+                items = loaded
+        except RecursionError:  # decisión 39: error de la muestra, no de toda la ejecución
+            raise ValueError(f"{path.name}: JSON demasiado anidado") from None
         for item in items:
             if not isinstance(item, dict):
                 raise ValueError(f"{path.name}: cada evento debe ser un objeto")

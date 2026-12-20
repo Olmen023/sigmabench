@@ -184,7 +184,10 @@ def load_inputs_meta(path: Path) -> dict[str, str]:
     Los hexadecimales se guardan en minúsculas.
     """
     name = path.name
-    data: Any = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        data: Any = json.loads(path.read_text(encoding="utf-8"))
+    except RecursionError:  # decisión 39: entrada no válida (salida 2), no un fallo interno
+        raise ValueError(f"{name}: JSON demasiado anidado") from None
     if not isinstance(data, dict):
         raise ValueError(f"{name}: se esperaba un objeto JSON")
     unknown = sorted(set(data) - set(INPUTS_META_FORMATS))

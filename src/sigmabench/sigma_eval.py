@@ -155,9 +155,19 @@ def _string_matcher(value: SigmaString) -> TextMatcher:
     if len(parts) == 3 and parts[0] == multi and parts[2] == multi and isinstance(parts[1], str):
         needle = fold(parts[1])
         return (lambda t: needle in t) if cased else (lambda t: needle in t.lower())
-    pattern = "".join(
-        re.escape(p) if isinstance(p, str) else (".*" if p == multi else ".") for p in parts
-    )
+    # Tramos entre `*`, cada uno de longitud fija (literales y `?`). Traducir cada `*` a `.*` daba
+    # un retroceso n^k con k asteriscos (decisión 39). Basta la primera aparición de cada tramo
+    # intermedio: una posterior deja menos texto al resto, que empieza por `*`. El grupo atómico
+    # fija esa primera aparición; el último tramo va pegado al final por `fullmatch`.
+    segments = [""]
+    for p in parts:
+        if p == multi:
+            segments.append("")
+        else:
+            segments[-1] += re.escape(p) if isinstance(p, str) else "."
+    pattern = segments[0]
+    if len(segments) > 1:
+        pattern += "".join(f"(?>.*?{s})" for s in segments[1:-1] if s) + ".*" + segments[-1]
     flags = re.DOTALL if cased else re.DOTALL | re.IGNORECASE
     compiled = re.compile(pattern, flags)
     return lambda t: compiled.fullmatch(t) is not None

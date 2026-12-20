@@ -78,11 +78,35 @@ _MAX_PASSES = 32
 _SEPARATORS = re.compile(r"\s*([,;])\s*(?:[,;]\s*)*")
 
 
+# Como EMAIL_RE, pero la parte local solo empieza donde empieza un tramo de `[\w.+-]`. Con
+# `search`, EMAIL_RE probaba cada posición del tramo y recorría el resto: coste cuadrático en un
+# tramo largo sin correo (decisión 39). Dentro de un tramo, todas las posiciones casan o fallan a
+# la vez (la parte local llega hasta el final del tramo), así que basta con su inicio.
+_EMAIL_AT_RUN_START = re.compile(r"<?(?:mailto:)?(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+>?")
+
+
+def remove_emails(text: str) -> tuple[str, int]:
+    """Igual que `EMAIL_RE.subn("", text)`, en tiempo lineal."""
+    parts: list[str] = []
+    pos = count = 0
+    while True:
+        # Tras un correo, la búsqueda sigue a media palabra (`a@b.c+d@e.f`): esa posición se
+        # prueba aparte, como hacía `subn`; el resto del tramo falla igual que ella.
+        m = EMAIL_RE.match(text, pos) or _EMAIL_AT_RUN_START.search(text, pos)
+        if m is None:
+            break
+        parts.append(text[pos : m.start()])
+        pos = m.end()
+        count += 1
+    parts.append(text[pos:])
+    return "".join(parts), count
+
+
 def clean_author(raw: str | None) -> tuple[str | None, bool]:
     """(`author` sin correos, si se quitó alguno). Vacío tras limpiar -> None."""
     if raw is None:
         return None, False
-    text, removed = EMAIL_RE.subn("", raw)
+    text, removed = remove_emails(raw)
     if not removed:
         return raw, False
     # Hasta un punto fijo (quitar un hueco puede dejar otro alrededor), con tope: el autor es

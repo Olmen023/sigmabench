@@ -146,6 +146,12 @@ el resultado con la evaluación sin prefiltro [D24].
   `rules_digest_sha256` [D23].
 - La cobertura de `defense-evasion` no es comparable con informes sin la tabla de equivalencias
   [D26].
+- Entradas hostiles [D39]: las regex propias, los comodines y los lectores tienen coste lineal, y
+  la entrada muy anidada se declara como error (de la muestra, o salida 2) o excluye la regla.
+  Quedan dos riesgos inherentes. Una regex `re` catastrófica escrita en una regla, como
+  `(a+)+$`, tiene coste exponencial y Python no puede interrumpirla. `fieldref` entre dos campos
+  que son listas tiene coste cuadrático. Con reglas o muestras de terceros hay que usar un
+  `timeout` externo. El registro está en [robustez.md](robustez.md).
 
 ## Cómo reproducirlo
 
