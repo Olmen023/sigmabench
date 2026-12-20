@@ -176,3 +176,5 @@ el resultado con la evaluación sin prefiltro [D24].
    ```
 
 4. Repetir la ejecución y comparar ambos informes byte a byte [D24].
+
+Guía completa paso a paso del informe provisional real: [reproducir.md](reproducir.md).

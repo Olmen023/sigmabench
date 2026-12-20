@@ -126,6 +126,8 @@ rules or samples in an external timeout.
 - [docs/metodologia.md](docs/metodologia.md): methodology, what is measured and how, each claim tied to its decision.
 - [docs/diseno.md](docs/diseno.md): design, metrics, report schema and limits.
 - [docs/decisiones.md](docs/decisiones.md): decisions and open questions.
+- [docs/reproducir.md](docs/reproducir.md): step-by-step guide to reproduce the provisional real report from scratch.
+- [docs/rendimiento.md](docs/rendimiento.md): synthetic performance benchmark (`benchmarks/bench.py`) and its results.
 - [docs/dependencias.md](docs/dependencias.md): pinned dependencies, rules and data sources.
 - [docs/mutaciones.md](docs/mutaciones.md), [docs/robustez.md](docs/robustez.md) and
   [docs/cobertura.md](docs/cobertura.md): mutation testing, robustness against hostile input and

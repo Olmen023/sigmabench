@@ -303,6 +303,35 @@
       primero con una prueba que falle y luego con el cambio mínimo, sin cambiar los resultados
       con datos reales.
 
+## Decisiones del 2026-12-20 (tramo 9, modo turbo con subagentes de la cuenta principal)
+
+41. **Tramo 9: propiedades, mutación del motor de juguete, rendimiento y guía de reproducción.**
+    Lo decide el orquestador a petición del coordinador.
+    - (a) Pruebas de propiedades con la biblioteca estándar: `random` con semilla fija, sin
+      hypothesis. Cubren el evaluador, las métricas, `clean_author` y el informe.
+    - (b) Ronda 5 de mutación sobre `toy.py`, el único módulo con lógica que no ha pasado ninguna
+      ronda.
+    - (c) Banco de rendimiento con muestras sintéticas grandes, generadas en el momento y sin datos
+      reales: `benchmarks/bench.py` y los resultados en `docs/rendimiento.md`. No entra en la CI.
+    - (d) `docs/reproducir.md`: guía paso a paso para reproducir el informe provisional desde cero
+      (zip de reglas con su SHA-256, commit del conjunto, `--inputs-meta`, comparación byte a byte).
+    - Sin cambios de esquema ni de cifras; un error real se arregla con una prueba que falle
+      primero.
+
+**Estado del tramo 9 al parar (2026-12-20, 23:00, por orden del mantenedor): commit WIP, SIN
+revisión Opus.**
+- (c) y (d) están terminados por su programador: `benchmarks/bench.py`, `docs/rendimiento.md`,
+  `docs/reproducir.md` y los enlaces del README y de la metodología. Falta la revisión.
+- (a) y (b) quedaron a medias, porque se paró al programador. El trabajo está en
+  `tests/test_propiedades.py`, que no pasa ruff, y en `tests/test_toy.py`. Hay además un cambio
+  en `clean_author` (`models.py`): por lo que se ve, una prueba de propiedades encontró que
+  quitar un correo podía juntar dos mitades en otro correo nuevo, y el cambio lo evita. No está
+  verificado ni revisado. `toy.py` se devolvió a HEAD porque quedaron aplicados dos mutantes de
+  la ronda 5. La ronda 5 no está registrada.
+- Para retomarlo: confirmar que el cambio de `clean_author` corrige un error real (con su prueba
+  que falla antes) y que los informes no cambian; terminar o recortar `test_propiedades.py`;
+  hacer la ronda 5 sobre `toy.py`; pasar ruff, mypy y pytest; revisión Opus y commit definitivo.
+
 ## Dudas abiertas
 
 - El autor de los commits locales lleva un correo personal: hay que decidir antes del primer push

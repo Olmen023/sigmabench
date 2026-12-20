@@ -102,15 +102,10 @@ def remove_emails(text: str) -> tuple[str, int]:
     return "".join(parts), count
 
 
-def clean_author(raw: str | None) -> tuple[str | None, bool]:
-    """(`author` sin correos, si se quitó alguno). Vacío tras limpiar -> None."""
-    if raw is None:
-        return None, False
-    text, removed = remove_emails(raw)
-    if not removed:
-        return raw, False
-    # Hasta un punto fijo (quitar un hueco puede dejar otro alrededor), con tope: el autor es
-    # entrada no confiable y cada pasada solo quita un nivel de corchetes vacíos anidados.
+def _tidy(text: str) -> str:
+    """Limpia huecos y signos que deja un correo quitado, hasta un punto fijo (con tope)."""
+    # Quitar un hueco puede dejar otro alrededor; el autor es entrada no confiable y cada
+    # pasada solo quita un nivel de corchetes vacíos anidados.
     for _ in range(_MAX_PASSES):
         previous = text
         text = re.sub(r"\s+", " ", text)
@@ -125,4 +120,23 @@ def clean_author(raw: str | None) -> tuple[str | None, bool]:
     text = re.sub(r"\(\s*(@[\w.-]+)\s*\)", r"(\1)", text)
     if _ONLY_ALIAS.fullmatch(text):
         text = text[1:-1]
-    return (text or None), True
+    return text
+
+
+def clean_author(raw: str | None) -> tuple[str | None, bool]:
+    """(`author` sin correos, si se quitó alguno). Vacío tras limpiar -> None."""
+    if raw is None:
+        return None, False
+    text, removed = remove_emails(raw)
+    if not removed:
+        return raw, False
+    # Quitar un correo o limpiar los huecos puede juntar dos mitades en otro correo nuevo
+    # (`x@<a@b.co>y.org` -> `x@y.org`): se repite hasta que no quede ninguno, con tope. Si aun
+    # así queda alguno, no se conserva nada del texto.
+    for _ in range(_MAX_PASSES):
+        text = _tidy(text)
+        stripped, again = remove_emails(text)
+        if not again:
+            return (text or None), True
+        text = stripped
+    return None, True
