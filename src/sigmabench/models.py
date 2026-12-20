@@ -74,6 +74,7 @@ class VariantFailure:
 EMAIL_RE = re.compile(r"<?(?:mailto:)?[\w.+-]+@[\w-]+(?:\.[\w-]+)+>?")
 _EMPTY_BRACKETS = re.compile(r"\(\s*\)|\[\s*\]|<\s*>")
 _ONLY_ALIAS = re.compile(r"\((@[\w.-]+)\)")
+_MAX_PASSES = 32
 _SEPARATORS = re.compile(r"\s*([,;])\s*(?:[,;]\s*)*")
 
 
@@ -84,13 +85,18 @@ def clean_author(raw: str | None) -> tuple[str | None, bool]:
     text, removed = EMAIL_RE.subn("", raw)
     if not removed:
         return raw, False
-    for _ in range(3):  # pocas pasadas: quitar un hueco puede dejar otro vacío alrededor
+    # Hasta un punto fijo (quitar un hueco puede dejar otro alrededor), con tope: el autor es
+    # entrada no confiable y cada pasada solo quita un nivel de corchetes vacíos anidados.
+    for _ in range(_MAX_PASSES):
+        previous = text
         text = re.sub(r"\s+", " ", text)
         text = _SEPARATORS.sub(lambda m: f"{m.group(1)} ", text)  # «a, , b» -> «a, b»
         text = re.sub(r"([(\[<])\s*[,;]\s*", r"\1", text)  # «(, x» -> «(x»
         text = re.sub(r"\s*[,;]\s*([)\]>])", r"\1", text)  # «x, )» -> «x)»
         text = re.sub(r"\s+([)\]>.])", r"\1", text)  # «x )» -> «x)»
         text = _EMPTY_BRACKETS.sub("", text)
+        if text == previous:
+            break
     text = text.strip(" ,;/-.")
     text = re.sub(r"\(\s*(@[\w.-]+)\s*\)", r"(\1)", text)
     if _ONLY_ALIAS.fullmatch(text):

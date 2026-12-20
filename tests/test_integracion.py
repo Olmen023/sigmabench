@@ -9,6 +9,7 @@ import json
 import shutil
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -687,6 +688,8 @@ def test_rules_commit_exige_la_raiz_de_la_release(
         ("Equipo A <mailto:persona@ejemplo.org>", ("Equipo A", True)),
         ("Equipo A (persona@ejemplo.org).", ("Equipo A", True)),
         ("@x.y", ("@x.y", False)),
+        ("Equipo A ( ( ( persona@ejemplo.org ) ) ) Equipo B", ("Equipo A Equipo B", True)),
+        ("Equipo A ((((persona@ejemplo.org)))), Equipo B", ("Equipo A, Equipo B", True)),
         # Ronda 4 (A04): quitar el correo deja «(Empresa, ())»; hacen falta varias pasadas.
         ("Equipo A (Empresa, (persona@ejemplo.org))", ("Equipo A (Empresa)", True)),
         ("Equipo A ([persona@ejemplo.org])", ("Equipo A", True)),
@@ -696,6 +699,17 @@ def test_clean_author_quita_correos(raw: str | None, expected: tuple[str | None,
     assert clean_author(raw) == expected
     # Idempotente: limpiar lo ya limpio no cambia nada ni marca omisión.
     assert clean_author(expected[0]) == (expected[0], False)
+
+
+def test_clean_author_acotado_con_corchetes_anidados_patologicos() -> None:
+    # Entrada no confiable: miles de paréntesis anidados no deben disparar un coste cuadrático.
+    # Pasado el tope de pasadas pueden quedar corchetes vacíos, pero nunca el correo.
+    raw = "Equipo A " + "(" * 5000 + "persona@ejemplo.org" + ")" * 5000
+    start = time.perf_counter()
+    author, omitted = clean_author(raw)
+    assert time.perf_counter() - start < 2.0
+    assert omitted and author is not None and "@" not in author
+    assert author.startswith("Equipo A")
 
 
 def test_correo_del_autor_no_llega_al_informe(dirs: tuple[Path, Path], tmp_path: Path) -> None:
