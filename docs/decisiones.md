@@ -286,6 +286,23 @@
       documentan en la nota de seguridad del README y en `docs/metodologia.md`.
     - El registro va en `docs/robustez.md`.
 
+40. **Tramo 8: reproducibilidad, cobertura de líneas y coherencia de la documentación.** Lo
+    decide el orquestador. No hay herramienta de cobertura en el lock y no se descarga ninguna, así
+    que la cobertura de líneas se mide con el módulo `trace` de la biblioteca estándar, con
+    scripts en `out/`.
+    - (a) **Reproducibilidad:** pruebas de que el informe es idéntico byte a byte aunque cambien
+      el orden en que el sistema de ficheros devuelve las entradas, el directorio de trabajo, la
+      zona horaria, la configuración regional, `PYTHONHASHSEED` y la forma de la ruta de entrada
+      (relativa, absoluta o con `..`).
+    - (b) **Cobertura:** las líneas de `src/` que ninguna prueba ejecuta reciben una prueba o una
+      justificación, registradas en `docs/cobertura.md`.
+    - (c) **Coherencia:** se audita el README, `diseno.md`, `metodologia.md`, `robustez.md`,
+      CONTRIBUTING y CHANGELOG frente al código y se corrige lo desfasado. El CHANGELOG recoge los
+      tramos 4 a 8 en «Unreleased».
+    - Sin cambios de esquema ni de cifras. Si alguna prueba destapa un fallo real, se arregla
+      primero con una prueba que falle y luego con el cambio mínimo, sin cambiar los resultados
+      con datos reales.
+
 ## Dudas abiertas
 
 - El autor de los commits locales lleva un correo personal: hay que decidir antes del primer push

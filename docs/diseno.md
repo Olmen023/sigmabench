@@ -1,14 +1,16 @@
 # Diseño de sigmabench
 
-Estado: tercer tramo. Además del esqueleto y del evaluador de juguete, están integrados el motor
+Estado: octavo tramo. Además del esqueleto y del evaluador de juguete, están integrados el motor
 real `pysigma-ast` (evaluador propio sobre el AST de condiciones de pySigma, con los pipelines
 `pysigma-pipeline-sysmon` y `pysigma-pipeline-windows`; no se usa el backend SQLite) y el lector
 real `evtx` (`evtx` 0.15.0, solo en rueda binaria). Los valores por defecto de la CLI siguen
-siendo `toy`/`json`. El tercer tramo añade la atribución DRL por regla (decisión 31) y el cuarto,
+siendo `toy`/`json`. El tercer tramo añade la atribución DRL por regla (decisión 31); el cuarto,
 la mutación del evaluador (`mutaciones.md`), la «Comparación por variante» del Markdown y la
-metodología (decisión 36). Ver `dependencias.md`, las decisiones 16–36 y
-[metodologia.md](metodologia.md), que resume qué mide el banco y cita la decisión de cada
-afirmación.
+metodología (decisión 36); el quinto y el sexto, dos rondas más de mutación (decisiones 37 y 38); el
+séptimo, la robustez frente a entradas hostiles ([robustez.md](robustez.md), decisión 39); y el
+octavo, las pruebas de reproducibilidad y la cobertura de líneas ([cobertura.md](cobertura.md),
+decisión 40). Ver `dependencias.md`, las decisiones 16–40 y [metodologia.md](metodologia.md), que
+resume qué mide el banco y cita la decisión de cada afirmación.
 
 ## Objetivo
 
@@ -50,9 +52,22 @@ Los adaptadores reales se registran en `ENGINES` (`toy`, `pysigma-ast`) y `READE
 ### CLI
 
 ```
-sigmabench run --engine pysigma-ast --reader evtx --rules <reglas> --samples <conjunto> \
-    [--labels <algo>.labels.json] [--inputs-meta <meta.json>] --out <dir>
+sigmabench run --rules <reglas> --samples <conjunto> [--labels <algo>.labels.json] \
+    [--engine toy|pysigma-ast] [--reader json|evtx] [--inputs-meta <meta.json>] \
+    [--out <dir>] [--format json|md|both]
+sigmabench labels --samples <conjunto> [--labels <algo>.labels.json] [--reader json|evtx]
 ```
+
+- Por defecto, `--engine toy`, `--reader json` y `--format both`. Con `--out` se escriben
+  `report.json` y/o `report.md` en ese directorio según `--format`, y stdout solo lleva el aviso
+  `informe escrito en <dir>`. Sin `--out` el informe va a stdout: el Markdown con `--format md` y
+  el JSON en otro caso (también con `both`).
+- `labels` lista cada muestra con sus etiquetas deducidas (`ruta<TAB>etiquetas`).
+- Códigos de salida: 0 si termina; 2 si falta una dependencia opcional (`falta sigma`/`falta
+  evtx`), si una entrada no es válida (directorio inexistente, sidecar, `--inputs-meta`, regla de
+  juguete o `--rules` que no es la raíz de la release con `rules_commit`: `OSError`, `ValueError`
+  o `KeyError`, con un mensaje sin rutas absolutas) o si los argumentos no son válidos
+  (argparse). Una muestra ilegible no cambia el código: queda con `error` en el informe.
 
 - `--inputs-meta` (decisiones 23 y 31): objeto JSON con lista blanca `rules_release` (nombre
   corto, `[A-Za-z0-9._-]`), `rules_zip_sha256` (64 hex), `rules_commit` (40 hex: commit de
@@ -447,6 +462,12 @@ Mismo conjunto + mismas reglas + mismas etiquetas + misma versión de motor y le
 informe. Las versiones de python, pySigma, los pipelines y `evtx` van en `inputs.versions`
 (`engine` y `reader` siguen siendo cadenas). La comprobación de cierre de una ejecución real es
 repetirla y comparar los dos JSON y los dos Markdown byte a byte (decisión 24).
+
+`tests/test_reproducibilidad.py` (decisión 40) comprueba, con el motor de juguete y con
+`pysigma-ast` sobre las reglas de prueba, que el JSON y el Markdown salen idénticos byte a byte
+aunque cambien el orden en que el sistema de ficheros devuelve las entradas (`rglob`
+barajado), el directorio de trabajo, `TZ` y la configuración regional, `PYTHONHASHSEED` (la CLI
+en dos subprocesos) y la forma de la ruta de `--rules`/`--samples` (relativa, absoluta o con `..`).
 
 ## Fuera de alcance de este tramo
 

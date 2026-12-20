@@ -41,7 +41,10 @@ uv run sigmabench run --rules tests/fixtures/rules --samples tests/fixtures/samp
 [docs/informe-ejemplo.json](docs/informe-ejemplo.json) and
 [docs/informe-ejemplo.md](docs/informe-ejemplo.md) byte for byte, except for
 `inputs.versions.python` if your Python version differs. The toy report is a format demo, not a
-result.
+result. Without `--out`, the report goes to standard output (JSON by default, Markdown with
+`--format md`). Invalid input or a missing optional dependency exits with code 2. Reports are
+identical byte for byte regardless of file system order, working directory, time zone, locale,
+`PYTHONHASHSEED` or the form of the input paths (tested in `tests/test_reproducibilidad.py`).
 
 ## Example with real data
 
@@ -124,5 +127,8 @@ rules or samples in an external timeout.
 - [docs/diseno.md](docs/diseno.md): design, metrics, report schema and limits.
 - [docs/decisiones.md](docs/decisiones.md): decisions and open questions.
 - [docs/dependencias.md](docs/dependencias.md): pinned dependencies, rules and data sources.
+- [docs/mutaciones.md](docs/mutaciones.md), [docs/robustez.md](docs/robustez.md) and
+  [docs/cobertura.md](docs/cobertura.md): mutation testing, robustness against hostile input and
+  line coverage.
 - [labels/README.md](labels/README.md): technique labels sidecar.
 - [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).

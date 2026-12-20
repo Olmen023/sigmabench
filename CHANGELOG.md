@@ -24,3 +24,19 @@ First version.
   (`--inputs-meta`).
 - DRL attribution: rule `author` and a link pinned to `rules_commit` for every cited rule.
 - Local CI scripts (`scripts/check.sh`, `scripts/check.ps1`) and a GitHub Actions workflow.
+- Markdown "Comparación por variante" section: rules firing only with pipeline variant A, only
+  with B, or with both (derived from `rules[].variants`; schema unchanged).
+- Methodology document (`docs/metodologia.md`) tying each claim to its design decision.
+- Reproducibility tests: reports are byte-identical regardless of file system order, working
+  directory, time zone, locale, `PYTHONHASHSEED` and input path form.
+- Line coverage of `src/` measured with the standard library (`docs/cobertura.md`), with tests
+  for the uncovered branches.
+- Manual mutation testing records of the evaluator, metrics, labels, EVTX reader, runner, CLI and report
+  (`docs/mutaciones.md`); surviving mutants are killed by new tests or justified.
+- Rule `author` fields in reports drop e-mail addresses when loaded; `author_email_omitted` flags it.
+
+### Security
+
+- Robustness against hostile input (`docs/robustez.md`): linear-time e-mail removal and wildcard
+  matching (previously quadratic and polynomial), and deeply nested JSON reported as invalid
+  input instead of crashing the run.

@@ -99,7 +99,8 @@ Evaluador propio sobre el AST de condiciones de pySigma, sin backend SQLite, con
   `cidr` con `ipaddress`, `exists` y `fieldref`.
 
 La solidez del evaluador se comprobó con mutación manual guiada; el registro está en
-[mutaciones.md](mutaciones.md) [D36].
+[mutaciones.md](mutaciones.md) [D36, D37, D38]. La cobertura de líneas de `src/` y la
+justificación de las que ninguna prueba ejecuta están en [cobertura.md](cobertura.md) [D40].
 
 ## Prefiltro
 
@@ -116,6 +117,9 @@ el resultado con la evaluación sin prefiltro [D24].
   informes versionados [D27].
 - La comprobación de cierre de una ejecución real es repetirla y comparar los dos JSON y los dos
   Markdown byte a byte [D24].
+- Unas pruebas comprueban que el informe no cambia ni un byte aunque cambien el orden del sistema
+  de ficheros, el directorio de trabajo, la zona horaria, la configuración regional,
+  `PYTHONHASHSEED` o la forma de la ruta de entrada (relativa, absoluta o con `..`) [D40].
 - Las versiones de las dependencias quedan fijadas en `uv.lock`, con el corte
   `exclude-newer = 2026-12-05` de `pyproject.toml` (`evtx` 0.15.0, `pysigma` 2.3.0) y se registran en `inputs.versions` [D14, D21].
 
