@@ -261,6 +261,18 @@
       corregirlo: corregirlo cambiaría cifras.
     - Sin tocar `labels/`, `docs/resultados/` ni el esquema.
 
+38. **Tramo 6: ronda 4 de mutación, sobre la cadena de entrada y salida.** Lo decide el
+    orquestador, con el mismo criterio que la 37. Al menos 30 mutantes repartidos así:
+    - `runner.py`: orden, errores por muestra, `records_skipped`, progreso;
+    - `cli.py`: lista blanca y formatos de `--inputs-meta`, el cotejo con el sidecar, códigos de
+      salida y la importación acotada (decisión 30);
+    - `report.py`: Markdown, atribución, `check_rules_root`, cabecera PROVISIONAL, orden y LF;
+    - `pysigma_engine.py`: cascada de motivos de exclusión, prefiltro por logsource y ruta
+      relativa.
+
+    Las condiciones de la 37 siguen igual: no se cambia `src/` y un error real se documenta y
+    detiene el tramo.
+
 ## Dudas abiertas
 
 - El autor de los commits locales lleva un correo personal: hay que decidir antes del primer push

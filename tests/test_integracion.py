@@ -15,7 +15,16 @@ from typing import Any
 
 import pytest
 
-from sigmabench.cli import ENGINES, READERS, _parser, load_inputs_meta, main, package_versions
+from sigmabench import cli
+from sigmabench.cli import (
+    ENGINES,
+    READERS,
+    _missing_optional,
+    _parser,
+    load_inputs_meta,
+    main,
+    package_versions,
+)
 from sigmabench.evtx_reader import EvtxEventReader
 from sigmabench.metrics import compute
 from sigmabench.models import EMAIL_RE, ExcludedRule, RuleInfo, Sample, VariantFailure, clean_author
@@ -185,6 +194,90 @@ def test_inputs_meta_invalido_sale_con_2(
     err = capsys.readouterr().err
     assert "meta.json" in err and str(tmp_path) not in err
     assert not (tmp_path / "out").exists()
+
+
+def test_inputs_meta_release_conserva_mayusculas_y_tope(tmp_path: Path) -> None:
+    # Ronda 4 (C05-C07): rules_release se guarda tal cual (no es hexadecimal), con 1 a 64
+    # caracteres y empezando por letra o dígito.
+    release = "R2026-07-01_Beta.1"
+    assert load_inputs_meta(_meta(tmp_path, {"rules_release": release})) == {
+        "rules_release": release
+    }
+    longest = "r" + "x" * 63
+    assert load_inputs_meta(_meta(tmp_path, {"rules_release": longest})) == {
+        "rules_release": longest
+    }
+    for bad in ("r" + "x" * 64, ".r1", "-r1", "_r1"):
+        with pytest.raises(ValueError, match="formato inválido"):
+            load_inputs_meta(_meta(tmp_path, {"rules_release": bad}))
+
+
+def test_inputs_meta_ordenado_por_clave(tmp_path: Path) -> None:
+    # Ronda 4 (C08): la salida va ordenada por clave, aunque el JSON venga en otro orden.
+    doc = {"rules_zip_sha256": ZIP_SHA, "dataset_commit": COMMIT, "rules_release": "r1"}
+    assert list(load_inputs_meta(_meta(tmp_path, doc))) == [
+        "dataset_commit",
+        "rules_release",
+        "rules_zip_sha256",
+    ]
+
+
+def test_inputs_meta_sin_dataset_commit_no_se_coteja(
+    dirs: tuple[Path, Path], tmp_path: Path, make_sidecar: MakeSidecar
+) -> None:
+    # Ronda 4 (C10): con sidecar y un --inputs-meta sin dataset_commit no hay nada que cotejar.
+    side = make_sidecar({"Discovery/whoami.json": ["discovery"]})
+    meta = _meta(tmp_path, {"rules_release": "r1"})
+    code = _run_real(dirs, tmp_path / "out", "--labels", str(side), "--inputs-meta", str(meta))
+    assert code == 0
+    assert _json(tmp_path / "out")["inputs"]["declared_meta"] == {"rules_release": "r1"}
+
+
+def test_keyerror_sale_con_2(
+    dirs: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Ronda 4 (C13): un KeyError de la ejecución es un error de entrada (salida 2), sin traceback.
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        raise KeyError("clave rota")
+
+    monkeypatch.setattr(cli, "discover_samples", broken)
+    rules, samples = dirs
+    assert main(["run", "--rules", str(rules), "--samples", str(samples)]) == 2
+    assert capsys.readouterr().err.endswith("\nerror: KeyError: 'clave rota'\n")
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("sigma", "sigma"),
+        ("sigma.collection", "sigma.collection"),
+        ("evtx", "evtx"),
+        ("evtx.x", "evtx.x"),
+        ("sigmabench.pysigma_engine", None),
+        ("sigmax", None),
+        (None, None),
+    ],
+)
+def test_missing_optional_raiz_exacta(name: str | None, expected: str | None) -> None:
+    # Ronda 4 (C14-C16): raíz exacta `sigma`/`evtx` (también un submódulo) y nada sin nombre.
+    got = _missing_optional(ImportError("x", name=name))
+    assert (got.module if got else None) == expected
+
+
+def test_require_dir_exige_directorio_y_no_filtra_rutas(
+    dirs: tuple[Path, Path], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Ronda 4 (C17, C18, C23): un fichero no vale como directorio; el error solo da el nombre.
+    rules, samples = dirs
+    a_file = samples / "Discovery" / "whoami.json"
+    assert main(["run", "--rules", str(rules), "--samples", str(a_file)]) == 2
+    assert capsys.readouterr().err == "error: OSError: no es un directorio: whoami.json\n"
+    missing = tmp_path / "carpeta" / "no_existe"
+    assert main(["run", "--rules", str(missing), "--samples", str(samples)]) == 2
+    assert capsys.readouterr().err == "error: OSError: no es un directorio: no_existe\n"
+    assert main(["labels", "--samples", str(missing)]) == 2
+    cap = capsys.readouterr()
+    assert cap.err == "error: OSError: no es un directorio: no_existe\n" and cap.out == ""
 
 
 def test_inputs_meta_json_roto_sale_con_2(dirs: tuple[Path, Path], tmp_path: Path) -> None:
@@ -594,6 +687,9 @@ def test_rules_commit_exige_la_raiz_de_la_release(
         ("Equipo A <mailto:persona@ejemplo.org>", ("Equipo A", True)),
         ("Equipo A (persona@ejemplo.org).", ("Equipo A", True)),
         ("@x.y", ("@x.y", False)),
+        # Ronda 4 (A04): quitar el correo deja «(Empresa, ())»; hacen falta varias pasadas.
+        ("Equipo A (Empresa, (persona@ejemplo.org))", ("Equipo A (Empresa)", True)),
+        ("Equipo A ([persona@ejemplo.org])", ("Equipo A", True)),
     ],
 )
 def test_clean_author_quita_correos(raw: str | None, expected: tuple[str | None, bool]) -> None:

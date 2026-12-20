@@ -208,3 +208,141 @@ validación, rutas que faltan y orden (L11–L21, L24); lector: registros corrup
    registro. En EVTX el `EventID` es un `uint16` y nunca llega en hexadecimal, así que es un
    comportamiento aceptado aunque no se da en datos reales. Si algún día se pasa a base 10, esta
    prueba se cambia a propósito.
+
+# Ronda 4: cadena de entrada y salida (decisión 38)
+
+Mismo método, con el script auxiliar `out/mutar6.py`, que queda fuera del repo. Primera pasada
+con las pruebas de antes de este tramo: `test_runner.py`, `test_report_cli.py`,
+`test_integracion.py`, `test_pysigma_engine.py` y `test_toy.py` (columna «Pruebas»: «5»).
+Segunda pasada, solo para los supervivientes: se reaplica cada mutante contra el fichero donde va
+su prueba nueva: `test_runner.py` («Ru»), `test_report_cli.py` («Rc»), `test_integracion.py`
+(«I») y `test_pysigma_engine.py` («M»). `clean_author` vive en `models.py`, así que A01–A06 mutan
+`models.py`. `git diff src/` quedó vacío tras cada mutante y al final.
+
+Resumen: 87 mutantes; 55 matados en la primera pasada; 32 supervivientes, de los que 31 quedan
+matados por una prueba nueva y 1 es equivalente. Ninguna prueba nueva falló sobre el código sin
+mutar: no apareció ningún error real en la cadena de entrada y salida.
+
+`runner.py` = `Ru.py`, `cli.py` = `Cl.py`, `report.py` = `Re.py`, `pysigma_engine.py` = `P.py`,
+`models.py` = `Mo.py`. En «Mata», una prueba nueva sin fichero está en el de su segunda pasada.
+
+| Id | Fichero:función | Cambio | Pruebas | Resultado | Mata |
+|---|---|---|---|---|---|
+| U01 | Ru.py:run | muestras en orden inverso | 5 | matado | `test_report_cli.py::test_informe_de_ejemplo_identico_byte_a_byte` |
+| U02 | Ru.py:run | progreso empieza en 0 | 5 | matado | `test_integracion.py::test_run_real_claves_nuevas_del_informe` |
+| U03 | Ru.py:run | progreso con total = nº de reglas | 5 | matado | `test_integracion.py::test_run_real_claves_nuevas_del_informe` |
+| U04 | Ru.py:run | ValueError por muestra aborta la ejecución | 5 | matado | `test_runner.py::test_valueerror_text_uses_relative_path` |
+| U05 | Ru.py:run | OSError por muestra aborta la ejecución | 5 | matado | `test_runner.py::test_oserror_text_has_no_absolute_path` |
+| U06 | Ru.py:run | muestra con error: records_skipped no se anota | 5 | matado | `test_integracion.py::test_registros_saltados_en_resumen_y_muestras_parciales` |
+| U07 | Ru.py:run | muestra correcta: records_skipped = 0 | 5 | matado | `test_integracion.py::test_registros_saltados_en_resumen_y_muestras_parciales` |
+| U08 | Ru.py:run | event_count = nº de reglas disparadas | 5 | matado | `test_report_cli.py::test_informe_de_ejemplo_identico_byte_a_byte` |
+| U09 | Ru.py:run | variants_reported siempre False | 5 | matado | `test_integracion.py::test_run_real_claves_nuevas_del_informe` |
+| U10 | Ru.py:run | variant_fired sin copiar (alias del motor) | 5; Ru | superviviente; matado con prueba nueva | `test_variant_hits_are_copied_per_sample` (nueva; ver nota 9) |
+| U11 | Ru.py:_safe_error | OSError con el texto completo (ruta incluida) | 5; Ru | superviviente; matado con prueba nueva | `test_oserror_text_is_only_type_and_strerror` (nueva) |
+| U12 | Ru.py:_safe_error | carpeta sustituida antes que el fichero | 5 | matado | `test_runner.py::test_valueerror_text_uses_relative_path` |
+| C01 | Cl.py:load_inputs_meta | clave fuera de la lista blanca no se rechaza aparte | 5 | matado | `test_integracion.py::test_inputs_meta_invalido_sale_con_2[doc0]` |
+| C02 | Cl.py:load_inputs_meta | fullmatch -> match | 5 | matado | `test_integracion.py::test_inputs_meta_invalido_sale_con_2[doc3]` |
+| C03 | Cl.py:load_inputs_meta | valor no texto no se rechaza | 5 | matado | `test_integracion.py::test_inputs_meta_invalido_sale_con_2[doc4]` |
+| C04 | Cl.py:load_inputs_meta | hexadecimales sin pasar a minúsculas | 5 | matado | `test_integracion.py::test_inputs_meta_valido_y_normalizado` |
+| C05 | Cl.py:load_inputs_meta | rules_release también a minúsculas | 5; I | superviviente; matado con prueba nueva | `test_inputs_meta_release_conserva_mayusculas_y_tope` (nueva) |
+| C06 | Cl.py:INPUTS_META_FORMATS | rules_release sin tope de longitud | 5; I | superviviente; matado con prueba nueva | `test_inputs_meta_release_conserva_mayusculas_y_tope` (nueva) |
+| C07 | Cl.py:INPUTS_META_FORMATS | `rules_release` puede empezar por `.`, `_` o `-` | 5; I | superviviente; matado con prueba nueva | `test_inputs_meta_release_conserva_mayusculas_y_tope` (nueva) |
+| C08 | Cl.py:load_inputs_meta | salida sin ordenar por clave | 5; I | superviviente; matado con prueba nueva | `test_inputs_meta_ordenado_por_clave` (nueva) |
+| C09 | Cl.py:load_inputs_meta | no exige un objeto JSON | 5 | matado | `test_integracion.py::test_inputs_meta_invalido_sale_con_2[doc9]` |
+| C10 | Cl.py:_check_meta_vs_sidecar | no comprueba que meta traiga dataset_commit | 5; I | superviviente; matado con prueba nueva | `test_inputs_meta_sin_dataset_commit_no_se_coteja` (nueva) |
+| C11 | Cl.py:_cmd_run | cotejo meta/sidecar no se llama | 5 | matado | `test_integracion.py::test_inputs_meta_commit_distinto_del_sidecar_sale_con_2` |
+| C12 | Cl.py:main | falta de dependencia sale con 1 | 5 | matado | `test_integracion.py::test_falta_sigma_mensaje_claro_y_codigo_2` |
+| C13 | Cl.py:main | KeyError no se convierte en salida 2 | 5; I | superviviente; matado con prueba nueva | `test_keyerror_sale_con_2` (nueva) |
+| C14 | Cl.py:_missing_optional | prefijo en vez de raíz exacta | 5 | matado | `test_integracion.py::test_otro_import_error_se_propaga[sigmabench.pysigma_engine]` |
+| C15 | Cl.py:_missing_optional | nombre completo en vez de raíz | 5; I | superviviente; matado con prueba nueva | `test_missing_optional_raiz_exacta[sigma.collection-sigma.collection]` (nueva) |
+| C16 | Cl.py:_missing_optional | sin guarda de exc.name None | 5; I | superviviente; matado con prueba nueva | `test_missing_optional_raiz_exacta[None-None]` (nueva) |
+| C17 | Cl.py:_require_dir | basta con que exista (un fichero vale) | 5; I | superviviente; matado con prueba nueva | `test_require_dir_exige_directorio_y_no_filtra_rutas` (nueva) |
+| C18 | Cl.py:_require_dir | mensaje con la ruta completa | 5; I | superviviente; matado con prueba nueva | `test_require_dir_exige_directorio_y_no_filtra_rutas` (nueva) |
+| C19 | Cl.py:_cmd_run | no comprueba --rules | 5 | matado | `test_report_cli.py::test_cli_labels_and_errors` |
+| C20 | Cl.py:_cmd_run | éxito sale con 1 | 5 | matado | `test_report_cli.py::test_cli_writes_reports_with_lf_only` |
+| C21 | Cl.py:_describe_error | filename con la ruta completa | 5 | matado | `test_report_cli.py::test_cli_error_does_not_leak_absolute_paths` |
+| C22 | Cl.py:_cmd_run | report.md sin forzar LF | 5 | matado | `test_report_cli.py::test_cli_writes_reports_with_lf_only` |
+| C23 | Cl.py:_cmd_labels | labels no comprueba el directorio | 5; I | superviviente; matado con prueba nueva | `test_require_dir_exige_directorio_y_no_filtra_rutas` (nueva) |
+| S01 | Re.py:_cell | escapa `\|` antes que la barra invertida | 5 | matado | `test_integracion.py::test_autor_y_enlace_codificado_con_rules_commit` |
+| S02 | Re.py:_cell | CRLF no se trata como un solo salto | 5 | matado | `test_integracion.py::test_markdown_escapa_autor_con_barra_y_salto` |
+| S03 | Re.py:_cell | CR suelto no se aplana | 5; Rc | superviviente; matado con prueba nueva | `test_cell_aplana_cr_y_crlf` (nueva) |
+| S04 | Re.py:rule_url | ruta sin codificar | 5 | matado | `test_integracion.py::test_autor_y_enlace_codificado_con_rules_commit` |
+| S05 | Re.py:rule_url | codifica también la barra | 5 | matado | `test_integracion.py::test_autor_y_enlace_codificado_con_rules_commit` |
+| S06 | Re.py:rule_url | sin guarda de source vacío | 5; Rc | superviviente; matado con prueba nueva | `test_rule_url_sin_ruta_o_sin_commit` (nueva) |
+| S07 | Re.py:check_rules_root | rules/rules: basta con 2 partes | 5; Rc | superviviente; matado con prueba nueva | `test_check_rules_root_por_ruta[rules/rules-x.yml-True]` (nueva) |
+| S08 | Re.py:check_rules_root | primera parte no se comprueba | 5 | matado | `test_integracion.py::test_rules_commit_exige_la_raiz_de_la_release` |
+| S09 | Re.py:_is_release_top | prefijo rules sin guion | 5; Rc | superviviente; matado con prueba nueva | `test_check_rules_root_por_ruta[rulesx/a.yml-False]` (nueva) |
+| S10 | Re.py:_rules_commit | toy también usa rules_commit | 5 | matado | `test_integracion.py::test_variante_fallida_lleva_ruta_autor_y_enlace` |
+| S11 | Re.py:is_provisional | solo draft es provisional | 5 | matado | `test_integracion.py::test_run_real_atribucion_y_cabecera_provisional` |
+| S12 | Re.py:is_provisional | toy también provisional | 5 | matado | `test_report_cli.py::test_informe_de_ejemplo_identico_byte_a_byte` |
+| S13 | Re.py:to_markdown | título sin la marca PROVISIONAL | 5 | matado | `test_integracion.py::test_run_real_atribucion_y_cabecera_provisional` |
+| S14 | Re.py:_provisional_header | sin la nota de técnicas por nombre de fichero | 5; Rc | superviviente; matado con prueba nueva | `test_cabecera_provisional_avisa_de_tecnicas_por_nombre` (nueva) |
+| S15 | Re.py:_excluded | excluidas sin ordenar | 5 | matado | `test_integracion.py::test_lista_de_excluidas_ordenada_y_sin_detalle` |
+| S16 | Re.py:_variant_failed | fallos de variante sin ordenar | 5 | matado | `test_integracion.py::test_reglas_con_una_variante_fallida_en_el_informe` |
+| S17 | Re.py:_excluded | by_reason sin ordenar | 5; Rc | superviviente; matado con prueba nueva | `test_markdown_motivos_de_exclusion_ordenados` (nueva) |
+| S18 | Re.py:to_markdown | Markdown con CRLF | 5 | matado | `test_report_cli.py::test_cli_writes_reports_with_lf_only` |
+| S19 | Re.py:attribution | release sin enlace a su etiqueta | 5 | matado | `test_integracion.py::test_run_real_atribucion_y_cabecera_provisional` |
+| S20 | Re.py:attribution | commit del conjunto omitido | 5 | matado | `test_integracion.py::test_run_real_atribucion_y_cabecera_provisional` |
+| S21 | Re.py:attribution | rules_commit nunca citado | 5 | matado | `test_integracion.py::test_autor_y_enlace_codificado_con_rules_commit` |
+| S22 | Re.py:to_markdown | atribución repetida en límites | 5 | matado | `test_integracion.py::test_run_real_atribucion_y_cabecera_provisional` |
+| S23 | Re.py:_variant_comparison_lines | ambas con or | 5 | matado | `test_report_cli.py::test_markdown_comparacion_por_variante` |
+| S24 | Re.py:_variant_comparison_lines | «(y 0 más)» con exactamente el límite | 5; Rc | superviviente; matado con prueba nueva | `test_markdown_comparacion_justo_en_el_limite` (nueva) |
+| S25 | Re.py:_variant_comparison_lines | ids sin ordenar | 5 | matado | `test_report_cli.py::test_markdown_comparacion_por_variante` |
+| S26 | Re.py:_variant_comparison_lines | «sin desglose» siempre visible | 5 | matado | `test_report_cli.py::test_markdown_comparacion_por_variante` |
+| S27 | Re.py:_source_cell | corchetes sin escapar | 5; Rc | superviviente; matado con prueba nueva | `test_source_cell_escapa_corchetes` (nueva) |
+| S28 | Re.py:_variant_comparison_lines | límite de ids desplazado | 5 | matado | `test_report_cli.py::test_markdown_comparacion_por_variante` |
+| G01 | P.py:_load_rule | producto vacío excluido como no windows antes que status/errores | 5; M | superviviente; matado con prueba nueva | `test_cascada_status_antes_que_producto_ausente_y_errores` (nueva) |
+| G02 | P.py:_load_rule | status deprecated/unsupported no se excluye | 5 | matado | `test_pysigma_engine.py::test_reglas_evaluadas_en_orden_de_ruta` |
+| G03 | P.py:_load_rule | errores de la regla antes que el status | 5; M | superviviente; matado con prueba nueva | `test_cascada_status_antes_que_producto_ausente_y_errores` (nueva) |
+| G04 | P.py:_load_rule | sin id no se excluye | 5 | matado | `test_pysigma_engine.py::test_carga_determinista_y_repetible` |
+| G05 | P.py:_load_rule | id duplicado antes de construir variantes | 5; M | superviviente; matado con prueba nueva | `test_id_repetido_sin_mapeo_se_excluye_por_mapeo_no_por_duplicado` (nueva) |
+| G06 | P.py:_load_rule | sin variante y sin fallos: error_pipeline en vez de sin mapeo | 5 | matado | `test_pysigma_engine.py::test_exclusion_con_motivo[rules-extra/no_mapping.yml-logsource_sin_mapeo]` |
+| G07 | P.py:_build_variant | clave de grupo constante (un solo grupo) | 5 | matado | `test_integracion.py::test_run_real_claves_nuevas_del_informe` |
+| G08 | P.py:_build_variant | guardia con solape parcial de campos | 5; M | **equivalente** | ninguna (ver nota 8) |
+| G09 | P.py:_GUARD_FIELDS | EventID fuera de la guardia | 5; M | superviviente; matado con prueba nueva | `test_prefiltro_agrupa_por_channel_y_eventid` (nueva) |
+| G10 | P.py:load_rules | ruta relativa sin as_posix | 5 | matado | `test_integracion.py::test_run_real_claves_nuevas_del_informe` |
+| G11 | P.py:load_rules | orden de ficheros por Path | 5; M | superviviente; matado con prueba nueva | `test_orden_de_carga_por_texto_posix` y `..._portable` (nuevas; ver nota 10) |
+| G12 | P.py:_load_rule | origin de una regla en la raíz = su nombre | 5 | matado | `test_pysigma_engine.py::test_acepta_yaml_y_yml` |
+| G13 | P.py:load_rules | variant_a_failed sin ordenar | 5; M | superviviente; matado con prueba nueva | `test_variant_a_failed_ordenada_por_id` (nueva) |
+| G14 | P.py:_classify | agregación (pipe syntax) no se reconoce | 5 | matado | `test_pysigma_engine.py::test_exclusion_con_motivo[rules-extra/aggregation.yml-correlacion_agregacion]` |
+| G15 | P.py:_author | lista de autores unida con espacio | 5; M | superviviente; matado con prueba nueva | `test_autor_en_lista_se_une_con_coma` (nueva) |
+| G16 | P.py:load_rules | documento sin reglas ni filtros no se excluye | 5; M | superviviente; matado con prueba nueva | `test_documento_sin_reglas_se_excluye` (nueva) |
+| G17 | P.py:_brief | detalle sin enmascarar rutas | 5; M | superviviente; matado con prueba nueva | `test_brief_enmascara_rutas_y_recorta` (nueva) |
+| G18 | P.py:_load_rule | status_ sin la cascada: deprecated como unsupported | 5 | matado | `test_pysigma_engine.py::test_exclusion_con_motivo[rules-extra/deprecated.yml-status_deprecated]` |
+| A01 | Mo.py:clean_author | vacío tras limpiar da '' en vez de None | 5 | matado | `test_integracion.py::test_clean_author_quita_correos[mailto:persona@ejemplo.org-expected6]` |
+| A02 | Mo.py:clean_author | sin strip de separadores sueltos | 5 | matado | `test_integracion.py::test_clean_author_quita_correos[...]` |
+| A03 | Mo.py:clean_author | alias solo no pierde los paréntesis | 5 | matado | `test_integracion.py::test_clean_author_quita_correos[...]` |
+| A04 | Mo.py:clean_author | una sola pasada de limpieza | 5; I | superviviente; matado con prueba nueva | `test_clean_author_quita_correos[...]` (dos casos nuevos) |
+| A05 | Mo.py:EMAIL_RE | sin mailto: | 5 | matado | `test_integracion.py::test_clean_author_quita_correos[mailto:persona@ejemplo.org-expected6]` |
+| A06 | Mo.py:clean_author | corchetes vacíos no se quitan | 5 | matado | `test_integracion.py::test_clean_author_quita_correos[...]` |
+
+Cobertura pedida: orden de las muestras y progreso (U01–U03); errores por muestra y su texto
+(U04, U05, U11, U12); `records_skipped` (U06, U07); disparos por variante (U09, U10); lista
+blanca y formatos de `--inputs-meta` (C01–C09); cotejo `dataset_commit`/sidecar (C10, C11);
+códigos de salida (C12, C13, C20); `_missing_optional` con raíz exacta (C14–C16); `_require_dir`
+(C17–C19, C23); escape de celdas (S01–S03, S27); `rule_url` (S04–S06); `check_rules_root`
+(S07–S10); cabecera PROVISIONAL (S11–S14); orden de listas (S15–S17, S25); LF (S18, C22);
+`attribution` (S19–S22); comparación por variante (S23–S26, S28); cascada de motivos de
+exclusión (G01–G06, G14, G16, G18); prefiltro por logsource (G07–G09); ruta relativa y orden
+(G10, G11, G13); autor (G15, A01–A06).
+
+## Notas de la ronda 4
+
+8. **G08 (equivalente).** Con `fields & _GUARD_FIELDS` en vez de `fields <= _GUARD_FIELDS`,
+   un nodo añadido por el pipeline pasaría al guardia si comparte algún campo con
+   `{Channel, EventID}`, aunque traiga otros. Se recorrieron 29 categorías y 20 servicios de
+   Windows con las dos variantes de pipeline (pySigma de `uv.lock`): los nodos añadidos solo usan
+   `Channel`, `EventID`, `EventType` y `OperationType`, y cada uno tiene sus campos contenidos en
+   `{Channel, EventID}` o disjuntos de ese conjunto (los de registro: `EventType`,
+   `OperationType`). Nunca hay un solape parcial, así que el mutante no cambia nada. Dejaría de
+   ser equivalente si una versión futura de los pipelines añadiera un OR que mezcle `Channel` o
+   `EventID` con otro campo.
+9. **U10.** `PySigmaEngine.match` crea un `last_variant_hits` nuevo en cada llamada, así que con
+   el motor real guardar la referencia en vez de una copia no cambia nada. El protocolo
+   `ReportsVariantHits` no lo garantiza; la prueba nueva fija la copia con un motor de prueba que
+   reutiliza su diccionario.
+10. **G11.** La prueba usa `a.yml` y `B.yml`: en Windows, `WindowsPath` ordena sin distinguir
+   mayúsculas («a» antes que «B») y el texto POSIX no («B» antes que «a»). En Linux los dos órdenes
+   coinciden en ese caso. Por eso hay una segunda prueba, portable: `a.yml` frente a `a/x.yml`.
+   Por texto, `.` va antes que `/`; por partes de `Path`, `a` va antes que `a.yml`. Mata el
+   mutante en cualquier sistema (reaplicado y confirmado).

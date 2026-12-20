@@ -1,9 +1,9 @@
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from pathlib import Path
 
 import pytest
 
-from sigmabench.models import Event, Sample
+from sigmabench.models import Event, RuleInfo, Sample
 from sigmabench.runner import run
 from sigmabench.toy import JsonEventReader, ToyRuleEngine
 
@@ -106,6 +106,60 @@ def test_home_with_space_is_masked_case_insensitively(
     assert "usuario" not in got.lower() and "ejemplo" not in got.lower()
     assert str(tmp_path) not in got
     assert got.startswith("ValueError: fallo en ~")
+
+
+class _OSErrorReader:
+    name: str = "oserror"
+    extensions: tuple[str, ...] = (".json",)
+
+    def __init__(self, exc: OSError) -> None:
+        self.exc = exc
+
+    def read(self, path: Path) -> Iterator[Event]:
+        raise self.exc
+        yield {}  # pragma: no cover
+
+
+def test_oserror_text_is_only_type_and_strerror(tmp_path: Path) -> None:
+    # Ronda 4 (U11): de un OSError solo van el tipo y `strerror`, nunca `str(exc)` (que añade
+    # `[Errno n]` y la ruta, escapada con `\\` en Windows y por eso invisible a un `in`).
+    sample = _sample(tmp_path / "d" / "x.json", "d/x.json")
+    exc = OSError(2, "No existe", str(sample.path))
+    (res,) = run(ToyRuleEngine(), _OSErrorReader(exc), [], [sample]).samples
+    assert res.error == "FileNotFoundError: No existe"
+    (res,) = run(ToyRuleEngine(), _OSErrorReader(OSError("sin errno")), [], [sample]).samples
+    assert res.error == "OSError: error de E/S"
+
+
+class _ReusingEngine:
+    """Motor que reutiliza (vacía y rellena) el mismo dict de disparos por variante."""
+
+    name: str = "reusing"
+
+    def __init__(self) -> None:
+        self.last_variant_hits: dict[str, dict[str, int]] = {"A": {}}
+        self._n = 0
+
+    def load_rules(self, rules_dir: Path) -> list[RuleInfo]:  # pragma: no cover
+        return []
+
+    def match(self, events: Iterable[Event]) -> Mapping[str, int]:
+        n = sum(1 for _ in events)
+        self._n += 1
+        self.last_variant_hits["A"].clear()
+        self.last_variant_hits["A"][f"r{self._n}"] = n
+        return {f"r{self._n}": n}
+
+
+def test_variant_hits_are_copied_per_sample(tmp_path: Path) -> None:
+    # Ronda 4 (U10): el runner copia `last_variant_hits`; si guardara la referencia, un motor que
+    # reutiliza su dict dejaría a todas las muestras con los disparos de la última.
+    for name in ("a.json", "b.json"):
+        (tmp_path / name).write_text('[{"EventID": 1}]', encoding="utf-8")
+    samples = [_sample(tmp_path / n, n) for n in ("a.json", "b.json")]
+    result = run(_ReusingEngine(), JsonEventReader(), [], samples)
+    assert result.variants_reported is True
+    assert [r.variant_fired for r in result.samples] == [{"A": {"r1": 1}}, {"A": {"r2": 1}}]
 
 
 def test_home_prefix_of_other_name_is_not_cut(

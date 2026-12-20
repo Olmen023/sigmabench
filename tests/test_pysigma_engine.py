@@ -802,3 +802,138 @@ def test_acepta_yaml_y_yml(tmp_path: Path) -> None:
     assert [i.source for i in engine.load_rules(tmp_path)] == ["a.yaml"]
     assert engine.excluded == []
     assert next(iter(engine.load_rules(tmp_path))).origin == "."
+
+
+# --- ronda 4 de mutación (decisión 38) -----------------------------------------------------
+
+WHOAMI_TEXT = (SIGMA_DIR / "rules" / "windows" / "proc_whoami.yml").read_text(encoding="utf-8")
+
+
+def _whoami(rule_id: str = WHOAMI, **replace: str) -> str:
+    """proc_whoami.yml con otro id y sustituciones de texto (cada una debe aparecer)."""
+    text = WHOAMI_TEXT.replace(WHOAMI, rule_id)
+    for old, new in replace.items():
+        assert old in text, old
+        text = text.replace(old, new)
+    return text
+
+
+def _excluded_after_load(tmp_path: Path, files: dict[str, str]) -> list[tuple[str, str]]:
+    for name, text in files.items():
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    engine = PySigmaEngine()
+    engine.load_rules(tmp_path)
+    return [(x.source, x.reason) for x in engine.excluded]
+
+
+def test_cascada_status_antes_que_producto_ausente_y_errores(tmp_path: Path) -> None:
+    # G01 y G03: el orden de la cascada es correlación, producto distinto de windows, status,
+    # errores de la regla y producto ausente. Una regla obsoleta sin producto, o con un
+    # modificador desconocido, se excluye por status.
+    deprecated = "status: deprecated"
+    files = {
+        "a_sin_producto.yml": _whoami(**{"status: test": deprecated, "  product: windows\n": ""}),
+        "b_con_error.yml": _whoami(
+            **{"status: test": deprecated, "Image|endswith": "Image|nosuchmodifier"}
+        ),
+        "c_sin_producto_con_error.yml": _whoami(
+            **{"  product: windows\n": "", "Image|endswith": "Image|nosuchmodifier"}
+        ),
+    }
+    assert _excluded_after_load(tmp_path, files) == [
+        ("a_sin_producto.yml", STATUS_DEPRECATED),
+        ("b_con_error.yml", STATUS_DEPRECATED),
+        ("c_sin_producto_con_error.yml", NO_SOPORTADO),  # los errores van antes que el producto
+    ]
+
+
+def test_id_repetido_sin_mapeo_se_excluye_por_mapeo_no_por_duplicado(tmp_path: Path) -> None:
+    # G05: el id se registra solo si la regla llega a evaluarse; una segunda con el mismo id que
+    # no tiene mapeo se excluye por eso, no por id_duplicado.
+    files = {
+        "a.yml": _whoami(),
+        "b.yml": _whoami(**{"category: process_creation": "category: file_access"}),
+    }
+    assert _excluded_after_load(tmp_path, files) == [("b.yml", LOGSOURCE_SIN_MAPEO)]
+
+
+def test_prefiltro_agrupa_por_channel_y_eventid(engine: PySigmaEngine) -> None:
+    # G09: el guardia incluye EventID. Un Sysmon 13 solo evalúa los cuerpos de las dos reglas
+    # de registro (grupo Channel=Sysmon y EventID=13), no el de whoami (EventID=1), y viceversa.
+    engine.match([_sysmon(13, TargetObject="x")])
+    assert engine.last_body_evaluations == 2
+    engine.match([_sysmon(1, Image="x")])
+    assert engine.last_body_evaluations == 1
+
+
+def test_orden_de_carga_por_texto_posix(tmp_path: Path) -> None:
+    # G11: orden por la ruta en texto POSIX («B» < «a»), igual en Windows (donde WindowsPath
+    # ignora mayúsculas) y Linux; decide qué fichero gana con un id repetido.
+    for name in ("a.yml", "B.yml"):
+        (tmp_path / name).write_text(_whoami(), encoding="utf-8")
+    engine = PySigmaEngine()
+    assert [i.source for i in engine.load_rules(tmp_path)] == ["B.yml"]
+    assert [(x.source, x.reason) for x in engine.excluded] == [("a.yml", ID_DUPLICADO)]
+
+
+def test_orden_de_carga_por_texto_posix_portable(tmp_path: Path) -> None:
+    # G11 en cualquier sistema: por texto, «a.yml» va antes que «a/x.yml» («.» < «/»); por
+    # partes de Path, «a» va antes que «a.yml». Gana la primera por texto.
+    (tmp_path / "a").mkdir()
+    for name in ("a.yml", "a/x.yml"):
+        (tmp_path / name).write_text(_whoami(), encoding="utf-8")
+    engine = PySigmaEngine()
+    assert [i.source for i in engine.load_rules(tmp_path)] == ["a.yml"]
+    assert [(x.source, x.reason) for x in engine.excluded] == [("a/x.yml", ID_DUPLICADO)]
+
+
+def test_variant_a_failed_ordenada_por_id(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # G13: la lista va por id, no por ruta.
+    high, low = "00000000-0000-4000-8000-000000000099", "00000000-0000-4000-8000-000000000050"
+    (tmp_path / "a.yml").write_text(_whoami(high), encoding="utf-8")
+    (tmp_path / "b.yml").write_text(_whoami(low), encoding="utf-8")
+    real = pysigma_engine._pipelines
+
+    def failing_a() -> dict[str, list[Any]]:
+        chains: dict[str, list[Any]] = dict(real())
+        chains[VARIANT_A] = [_FailingPipeline()]
+        return chains
+
+    monkeypatch.setattr(pysigma_engine, "_pipelines", failing_a)
+    engine = PySigmaEngine()
+    assert [i.source for i in engine.load_rules(tmp_path)] == ["a.yml", "b.yml"]
+    assert _ids(engine.variant_a_failed) == [low, high]
+
+
+def test_autor_en_lista_se_une_con_coma(tmp_path: Path) -> None:
+    # G15: algún YAML trae `author` como lista. pySigma rechaza la regla (SigmaAuthorError ->
+    # error_parseo), pero la exclusión conserva el autor, unido con «, ».
+    text = _whoami(**{"status: test": "status: test\nauthor:\n  - Equipo A\n  - Equipo B"})
+    (tmp_path / "r.yml").write_text(text, encoding="utf-8")
+    engine = PySigmaEngine()
+    assert list(engine.load_rules(tmp_path)) == []
+    (x,) = engine.excluded
+    assert (x.reason, x.author, x.author_email_omitted) == (
+        ERROR_PARSEO,
+        "Equipo A, Equipo B",
+        False,
+    )
+
+
+def test_documento_sin_reglas_se_excluye(tmp_path: Path) -> None:
+    # G16: un YAML vacío (o con solo `---`) no aporta reglas ni filtros: error_parseo.
+    (tmp_path / "vacio.yml").write_text("", encoding="utf-8")
+    (tmp_path / "separador.yml").write_text("---\n", encoding="utf-8")
+    engine = PySigmaEngine()
+    assert list(engine.load_rules(tmp_path)) == []
+    assert [(x.source, x.reason, x.detail) for x in engine.excluded] == [
+        ("separador.yml", ERROR_PARSEO, "sin reglas"),
+        ("vacio.yml", ERROR_PARSEO, "sin reglas"),
+    ]
+
+
+def test_brief_enmascara_rutas_y_recorta() -> None:
+    # G17: el detalle de una excepción no lleva rutas de Windows; solo la primera línea.
+    exc = ValueError("fallo en C:\\Users\\alguien\\r.yml al leer\nsegunda línea")
+    assert pysigma_engine._brief(exc) == "ValueError: fallo en <ruta> al leer"
+    assert len(pysigma_engine._brief(ValueError("x" * 500))) == len("ValueError: ") + 160

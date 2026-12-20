@@ -9,7 +9,19 @@ import pytest
 from sigmabench.cli import main
 from sigmabench.labeling import Sidecar
 from sigmabench.metrics import Metrics
-from sigmabench.report import SCHEMA_VERSION, build_report, digest_files, to_json, to_markdown
+from sigmabench.models import ExcludedRule
+from sigmabench.report import (
+    SCHEMA_VERSION,
+    VARIANT_LIST_LIMIT,
+    _cell,
+    _source_cell,
+    build_report,
+    check_rules_root,
+    digest_files,
+    rule_url,
+    to_json,
+    to_markdown,
+)
 from sigmabench.runner import RunResult
 
 MakeSidecar = Callable[..., Path]
@@ -300,6 +312,96 @@ def test_markdown_sin_variantes_no_compara(run_result: RunResult, metrics: Metri
     report["engine"] = "pysigma-ast"  # motor real, pero ninguna regla trae variantes
     assert all(r["variants"] is None for r in report["rules"])
     assert "Comparación por variante" not in to_markdown(report)
+
+
+def test_markdown_comparacion_justo_en_el_limite(run_result: RunResult, metrics: Metrics) -> None:
+    # Ronda 4 (S24): con exactamente VARIANT_LIST_LIMIT ids no se añade «(y 0 más)».
+    report = _report(run_result, metrics)
+    report["engine"] = "pysigma-ast"
+    report["rules"] = [_with_variants(f"a{i:02d}", 1, None) for i in range(VARIANT_LIST_LIMIT)]
+    md = to_markdown(report)
+    shown = ", ".join(f"`a{i:02d}`" for i in range(VARIANT_LIST_LIMIT))
+    assert f"| solo A | {VARIANT_LIST_LIMIT} | {shown} |" in md
+    assert "más)" not in md
+
+
+def test_cell_aplana_cr_y_crlf() -> None:
+    # Ronda 4 (S02, S03): CRLF cuenta como un solo salto; un CR suelto también se aplana.
+    assert _cell("a\r\nb\rc\nd") == "a b c d"
+
+
+def test_rule_url_sin_ruta_o_sin_commit() -> None:
+    # Ronda 4 (S06): sin ruta o sin commit no hay enlace (ni excepción).
+    commit = "c" * 40
+    assert rule_url(None, commit) is None and rule_url("", commit) is None
+    assert rule_url("rules/x.yml", None) is None
+    assert (
+        rule_url("rules/x.yml", commit)
+        == f"https://github.com/SigmaHQ/sigma/blob/{commit}/rules/x.yml"
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "ok"),
+    [
+        ("rules/x.yml", True),
+        ("rules/rules-x.yml", True),  # un fichero llamado rules-* bajo rules/ es legítimo
+        ("rules-threat-hunting/windows/x.yml", True),
+        ("rules/rules-emerging-threats/x.yml", False),  # un nivel por encima de la raíz
+        ("rulesx/a.yml", False),  # no es `rules` ni `rules-*`
+        ("windows/a.yml", False),
+    ],
+)
+def test_check_rules_root_por_ruta(source: str, ok: bool) -> None:
+    # Ronda 4 (S07, S09): qué rutas acepta `check_rules_root` con rules_commit declarado.
+    meta = {"rules_commit": "c" * 40}
+    if ok:
+        check_rules_root([source], "pysigma-ast", meta)
+    else:
+        with pytest.raises(ValueError, match="raíz de la release"):
+            check_rules_root([source], "pysigma-ast", meta)
+    check_rules_root([source], "toy", meta)  # el de juguete nunca comprueba
+
+
+def test_cabecera_provisional_avisa_de_tecnicas_por_nombre(
+    run_result: RunResult, metrics: Metrics
+) -> None:
+    # Ronda 4 (S14): sin sidecar, si hay técnicas (por nombre de fichero) la cabecera lo dice.
+    report = _report(run_result, metrics)
+    report["engine"] = "pysigma-ast"
+    total = report["summary"]["techniques_total"]
+    assert total > 0
+    assert f"(las {total} técnicas del resumen vienen de los pocos nombres" in to_markdown(report)
+    report["summary"]["techniques_total"] = 0
+    assert "técnicas del resumen" not in to_markdown(report)
+
+
+def test_markdown_motivos_de_exclusion_ordenados(run_result: RunResult, metrics: Metrics) -> None:
+    # Ronda 4 (S17): `by_reason` va ordenado por motivo también en el Markdown (el JSON ordena
+    # las claves de todos modos).
+    excluded = [
+        ExcludedRule("a/a.yml", "a/a.yml", "sin_id"),
+        ExcludedRule("b/b.yml", "b/b.yml", "keywords"),
+    ]
+    report = build_report(
+        run_result,
+        metrics,
+        engine="pysigma-ast",
+        reader="json",
+        rules_digest="a" * 64,
+        samples_digest="b" * 64,
+        sidecar=None,
+        excluded=excluded,
+    )
+    assert list(report["inputs"]["rules_excluded"]["by_reason"]) == ["keywords", "sin_id"]
+    assert "- Reglas excluidas: 2 (keywords 1, sin_id 1);" in to_markdown(report)
+
+
+def test_source_cell_escapa_corchetes() -> None:
+    # Ronda 4 (S27): `[` y `]` de la ruta no rompen el enlace Markdown.
+    assert _source_cell("rules/a [b].yml", "u") == "[rules/a \\[b\\].yml](u)"
+    assert _source_cell("rules/a [b].yml", None) == "rules/a \\[b\\].yml"
+    assert _source_cell(None, "u") == "-"
 
 
 def test_informe_de_ejemplo_identico_byte_a_byte(fixtures_dir: Path, tmp_path: Path) -> None:
