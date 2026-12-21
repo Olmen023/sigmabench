@@ -216,7 +216,9 @@ def _regex_leaf(field: str, value: SigmaRegularExpression) -> Predicate:
         flags |= value.sigma_to_python_flags[flag]
     try:
         compiled = re.compile(str(value.regexp), flags)
-    except re.error as exc:
+    except (re.error, OverflowError, RecursionError) as exc:
+        # RE2 acepta patrones que `re` rechaza con OverflowError (repetición enorme) o con
+        # RecursionError (anidamiento profundo): son la misma clase de regla no evaluable.
         raise Unsupported(REGEX_INVALIDO, f"Python no compila el patrón: {exc}") from exc
     return _on_text(field, lambda t: compiled.search(t) is not None)
 

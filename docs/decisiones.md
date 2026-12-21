@@ -408,6 +408,23 @@ revisión Opus.**
 - **Sin aplicar, por economía:** quitar las propiedades algebraicas, que son redundantes con la
   referencia. Las pidió la decisión 41a y cuestan poco.
 
+## Decisiones del 2026-12-21 (tramo 10)
+
+42. **Tramo 10: cobertura de ramas con la biblioteca estándar.** Lo decide el orquestador.
+    - Se mide con `sys.monitoring` (Python 3.12+), sin `coverage`, que no está instalado y no se
+      añade:
+      - los sitios de rama salen de `dis` (saltos condicionales y `FOR_ITER`);
+      - el evento `BRANCH` dice qué destino se tomó en cada ejecución.
+    - Una rama queda cubierta si sus dos salidas se han visto.
+    - El script va en `out/` (no se publica); el método y los resultados, en `docs/cobertura.md`
+      (sección nueva).
+    - Cada rama sin cubrir en `src/` lleva una de estas dos cosas:
+      - una prueba que la recorra;
+      - una justificación, como en las líneas del tramo 8: defensiva, inalcanzable comprobada, o
+        generada por el compilador sin equivalente en el código.
+    - Un error real se arregla con una prueba que falle primero.
+    - Sin cambios de esquema ni de cifras.
+
 ## Dudas abiertas
 
 - El autor de los commits locales lleva un correo personal: hay que decidir antes del primer push

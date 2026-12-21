@@ -29,8 +29,8 @@ First version.
 - Methodology document (`docs/metodologia.md`) tying each claim to its design decision.
 - Reproducibility tests: reports are byte-identical regardless of file system order, working
   directory, time zone, locale, `PYTHONHASHSEED` and input path form.
-- Line coverage of `src/` measured with the standard library (`docs/cobertura.md`), with tests
-  for the uncovered branches.
+- Line and branch coverage of `src/` measured with the standard library (`sys.settrace` and
+  `sys.monitoring`, `docs/cobertura.md`), with tests or justifications for what is not covered.
 - Manual mutation testing records of the evaluator, metrics, labels, EVTX reader, runner, CLI,
   report and toy engine (`docs/mutaciones.md`); surviving mutants are killed by new tests or
   justified.
@@ -54,3 +54,5 @@ First version.
 - Case-insensitive string comparisons fold character by character (`fold_text`): no more
   context-dependent final sigma or length-changing `İ` from `str.lower`, and wildcards in the
   middle of a value no longer use `re.IGNORECASE` (which matched e.g. `ı` with `I`).
+- Rule regexes that RE2 accepts but Python's `re` cannot compile (`OverflowError`,
+  `RecursionError`) are excluded as `regex_invalido` instead of `error_pipeline`.
