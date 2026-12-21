@@ -131,8 +131,8 @@ def clean_author(raw: str | None) -> tuple[str | None, bool]:
     if not removed:
         return raw, False
     # Quitar un correo o limpiar los huecos puede juntar dos mitades en otro correo nuevo
-    # (`x@<a@b.co>y.org` -> `x@y.org`): se repite hasta que no quede ninguno, con tope. Si aun
-    # así queda alguno, no se conserva nada del texto.
+    # (`x@<a@ejemplo.org>ejemplo.org` -> `x@ejemplo.org`): se repite hasta que no quede
+    # ninguno, con tope. Si aun así queda alguno, no se conserva nada del texto.
     for _ in range(_MAX_PASSES):
         text = _tidy(text)
         stripped, again = remove_emails(text)
