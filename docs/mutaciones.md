@@ -346,3 +346,89 @@ exclusión (G01–G06, G14, G16, G18); prefiltro por logsource (G07–G09); ruta
    coinciden en ese caso. Por eso hay una segunda prueba, portable: `a.yml` frente a `a/x.yml`.
    Por texto, `.` va antes que `/`; por partes de `Path`, `a` va antes que `a.yml`. Mata el
    mutante en cualquier sistema (reaplicado y confirmado).
+
+# Ronda 5: motor y lector de juguete (decisión 41b)
+
+Mismo método, sobre `toy.py` (`T.py`), con `test_toy.py`, `test_robustez.py` y
+`test_integracion.py`. La ronda se hizo en dos tiempos.
+- La primera pasada quedó a medias al pararse el tramo.
+- La final reaplicó los 47 mutantes, de uno en uno y en un solo proceso, contra las pruebas
+  nuevas de `test_toy.py` (sección «Ronda 5»).
+
+Resumen: 47 mutantes; 44 matados; 3 supervivientes. De estos, 2 se matan endureciendo una
+prueba existente (K40 y K41) y 1 es equivalente (K05). Además, la ronda y las pruebas de
+propiedades del mismo tramo encontraron **tres errores reales**, arreglados con una prueba que
+fallaba antes:
+- **`toy.py`:** el lector JSONL usaba `splitlines`, que corta en U+2028, U+2029 y U+0085 dentro
+  de cadenas JSON válidas (lo cubre `test_jsonl_separa_solo_por_salto_de_linea`, K47).
+- **`models.py`:** `clean_author` podía juntar dos trozos en un correo nuevo al quitar otro.
+- **`sigma_eval.py`:** el camino por expresión regular (comodines en medio) plegaba las
+  mayúsculas con `re.IGNORECASE` y los atajos con `str.lower`, así que «ı» casaba con «I» según
+  dónde fueran los comodines. Además, `str.lower` sobre la cadena entera depende del contexto
+  («ΑΣ*» no casaba con «ΑΣx») y alarga «İ», de modo que `?` contaba mal. Ahora todos los caminos
+  pliegan con `fold_text`: `lower` carácter a carácter, sin contexto, conservando la longitud y
+  con la sigma final como sigma. Por eso «İ» ya no casa con «i». M12 (ronda 1) describe un plegado que ya no existe. Los
+  informes de ejemplo y provisional no cambian.
+
+| Id | Fichero:función | Cambio | Resultado | Mata |
+|---|---|---|---|---|
+| K01 | T.py:load_rules | reglas sin ordenar por ruta | matado | `test_toy.py::test_toy_engine_reads_status_level_and_sorts_by_posix_path` |
+| K02 | T.py:load_rules | orden por str(ruta) en vez de as_posix | matado | `test_toy.py::test_reglas_de_subcarpetas_ordenadas_por_ruta_posix` |
+| K03 | T.py:load_rules | orden inverso | matado | `test_toy.py::test_toy_engine_reads_status_level_and_sorts_by_posix_path` |
+| K04 | T.py:load_rules | no vacía las reglas de una carga anterior | matado | `test_toy.py::test_recargar_vacia_las_reglas_anteriores` |
+| K05 | T.py:load_rules | raíz sin resolve() | equivalente (nota 11) | — |
+| K06 | T.py:load_rules | glob en vez de rglob (sin subcarpetas) | matado | `test_toy.py::test_reglas_de_subcarpetas_ordenadas_por_ruta_posix` |
+| K07 | T.py:load_rules | lee todos los ficheros, no solo .json | matado | `test_toy.py::test_reglas_de_subcarpetas_ordenadas_por_ruta_posix` |
+| K08 | T.py:load_rules | duplicados: solo ids consecutivos | matado | `test_toy.py::test_ids_duplicados_se_detectan_aunque_no_sean_consecutivos` |
+| K09 | T.py:load_rules | duplicados: no se comprueban | matado | `test_toy.py::test_toy_engine_rejects_unsupported_modifier_and_duplicate_ids` |
+| K10 | T.py:load_rules | duplicados: se comparan los títulos | matado | `test_toy.py::test_ids_duplicados_se_detectan_aunque_no_sean_consecutivos` |
+| K11 | T.py:load_rules | id sin pasar a texto | matado | `test_toy.py::test_id_y_titulo_se_guardan_como_texto` |
+| K12 | T.py:load_rules | título por defecto vacío en vez del id | matado | `test_toy.py::test_id_y_titulo_se_guardan_como_texto` |
+| K13 | T.py:load_rules | título sin pasar a texto | matado | `test_toy.py::test_id_y_titulo_se_guardan_como_texto` |
+| K14 | T.py:load_rules | técnicas y tácticas intercambiadas | matado | `test_toy.py::test_tags_author_y_campos_opcionales_de_la_regla` |
+| K15 | T.py:load_rules | clave de tags equivocada | matado | `test_toy.py::test_tags_author_y_campos_opcionales_de_la_regla` |
+| K16 | T.py:load_rules | author sin clean_author | matado | `test_toy.py::test_tags_author_y_campos_opcionales_de_la_regla` |
+| K17 | T.py:load_rules | author_email_omitted siempre False | matado | `test_toy.py::test_tags_author_y_campos_opcionales_de_la_regla` |
+| K18 | T.py:load_rules | author sin pasar a texto | matado | `test_toy.py::test_tags_author_y_campos_opcionales_de_la_regla` |
+| K19 | T.py:_opt_str | valor falso (cadena vacía) se vuelve None | matado | `test_toy.py::test_tags_author_y_campos_opcionales_de_la_regla` |
+| K20 | T.py:load_rules | status leído de level | matado | `test_toy.py::test_toy_engine_reads_status_level_and_sorts_by_posix_path` |
+| K21 | T.py:load_rules | source = solo el nombre del fichero | matado | `test_toy.py::test_reglas_de_subcarpetas_ordenadas_por_ruta_posix` |
+| K22 | T.py:load_rules | source con str(ruta) en vez de as_posix | matado | `test_toy.py::test_reglas_de_subcarpetas_ordenadas_por_ruta_posix` |
+| K23 | T.py:_ToyRule | startswith fuera de la lista blanca | matado | `test_toy.py::test_comparaciones_del_motor_de_juguete` |
+| K24 | T.py:_ToyRule | modificadores sin validar | matado | `test_toy.py::test_toy_engine_rejects_unsupported_modifier_and_duplicate_ids` |
+| K25 | T.py:_field_matches | contains invertido (ev in cv) | matado | `test_toy.py::test_comparaciones_del_motor_de_juguete` |
+| K26 | T.py:_field_matches | endswith evalúa startswith | matado | `test_toy.py::test_toy_engine_counts_events_and_is_case_insensitive` |
+| K27 | T.py:_field_matches | igualdad evalúa contiene | matado | `test_toy.py::test_comparaciones_del_motor_de_juguete` |
+| K28 | T.py:_norm | sin pasar a minúsculas | matado | `test_toy.py::test_toy_engine_counts_events_and_is_case_insensitive` |
+| K29 | T.py:_norm | casefold en vez de lower | matado | `test_toy.py::test_comparaciones_del_motor_de_juguete` |
+| K30 | T.py:_norm | números sin pasar a texto | matado | `test_toy.py::test_comparaciones_del_motor_de_juguete` |
+| K31 | T.py:_field_matches | una lista de la regla no es OR | matado | `test_toy.py::test_toy_engine_counts_events_and_is_case_insensitive` |
+| K32 | T.py:_field_matches | sin coincidencia devuelve True | matado | `test_toy.py::test_toy_engine_counts_events_and_is_case_insensitive` |
+| K33 | T.py:matches | all -> any (los campos no son AND) | matado | `test_toy.py::test_toy_engine_counts_events_and_is_case_insensitive` |
+| K34 | T.py:match | cuenta 1 por regla en vez de eventos | matado | `test_toy.py::test_match_cuenta_eventos_no_reglas` |
+| K35 | T.py:read | extensión .jsonl sin pasar a minúsculas | matado | `test_toy.py::test_lector_extension_jsonl_en_mayusculas_y_lineas_en_blanco` |
+| K36 | T.py:read | línea de solo espacios no se salta | matado | `test_toy.py::test_lector_extension_jsonl_en_mayusculas_y_lineas_en_blanco` |
+| K37 | T.py:read | .json no exige una lista | matado | `test_toy.py::test_lector_json_exige_una_lista_aunque_sea_un_objeto` |
+| K38 | T.py:read | RecursionError del lector sin capturar | matado | `test_robustez.py::test_lector_json_anidado_es_error_de_la_muestra` |
+| K39 | T.py:load_rules | RecursionError de la regla sin capturar | matado | `test_robustez.py::test_regla_de_juguete_anidada_es_valueerror` |
+| K40 | T.py:read | error de anidado del lector sin nombre de fichero | superviviente; matado con prueba endurecida | `test_robustez.py::test_lector_json_anidado_es_error_de_la_muestra` |
+| K41 | T.py:load_rules | error de anidado de la regla sin nombre de fichero | superviviente; matado con prueba endurecida | `test_robustez.py::test_regla_de_juguete_anidada_es_valueerror` |
+| K42 | T.py:load_rules | JSON no válido de la regla sin nombre de fichero | matado | `test_toy.py::test_toy_engine_rejects_malformed_rule_files_naming_the_file` |
+| K43 | T.py:load_rules | regla leída con la codificación por defecto | matado | `test_toy.py::test_regla_con_texto_no_ascii_se_lee_en_utf8` |
+| K44 | T.py:read | muestra leída con la codificación por defecto | matado | `test_toy.py::test_jsonl_separa_solo_por_salto_de_linea` |
+| K45 | T.py:load_rules | detection no tiene que ser un objeto | matado | `test_toy.py::test_toy_engine_rejects_malformed_rule_files_naming_the_file` |
+| K46 | T.py:read | evento que no es objeto no se rechaza | matado | `test_toy.py::test_json_reader_supports_jsonl_and_rejects_non_objects` |
+| K47 | T.py:read | JSONL: salto de línea por splitlines (U+2028 dentro de una cadena) | matado | `test_toy.py::test_jsonl_separa_solo_por_salto_de_linea` |
+
+## Notas de la ronda 5
+
+11. **K05 (equivalente).** Si se quita `resolve()` de la raíz de reglas, no cambia nada
+    observable. `root` solo se usa para `rglob` y para `relative_to`, y `rglob` devuelve rutas
+    con el mismo prefijo que la raíz sin resolver. Por eso la ruta relativa, el orden y `source`
+    salen idénticos.
+12. **K02, K22, K43 y K44 dependen del sistema.** Sus pruebas solo los matan en Windows:
+    - K02 y K22 usan `str(ruta)`, que en Windows lleva el separador `\`;
+    - K43 y K44 leen con la codificación por defecto, que en Windows es cp1252.
+
+    En Linux, o con el modo UTF-8 de Python, esas pruebas también pasan con el mutante. La ronda
+    se ejecutó en Windows.

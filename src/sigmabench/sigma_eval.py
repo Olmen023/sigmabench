@@ -7,7 +7,9 @@ Recibe el árbol que devuelve `SigmaCondition.parse()` (nodos de `sigma.conditio
 Semántica (Sigma estándar, decisión 19):
 
 - Texto sin distinguir mayúsculas, salvo `cased` y `re`. Comodines `*` y `?` (ambos cruzan saltos
-  de línea); sin comodines, la cadena entera. Las mayúsculas se pliegan con `str.lower`.
+  de línea); sin comodines, la cadena entera. Las mayúsculas se pliegan con `fold_text`:
+  `str.lower` carácter a carácter (sin contexto y conservando la longitud; la sigma final cuenta
+  como sigma).
 - Números y booleanos de la regla se comparan como texto; solo `gt/gte/lt/lte` comparan números.
 - Campo ausente: toda comparación positiva es falsa (bajo `not`, la negación la hace verdadera).
   `null` casa con ausente o `""`; `''` solo con `""`.
@@ -22,6 +24,7 @@ Semántica (Sigma estándar, decisión 19):
 
 from __future__ import annotations
 
+import functools
 import ipaddress
 import math
 import operator
@@ -117,6 +120,32 @@ def _on_elements(field: str, test: Callable[[Any], bool]) -> Predicate:
     return pred
 
 
+@functools.lru_cache(maxsize=4096)
+def _fold_char(c: str) -> str:
+    low = c.lower()
+    if len(low) != 1:
+        return c  # «İ» -> «i̇» cambiaría la longitud (y lo que cuenta `?`): se deja igual
+    return "σ" if low == "ς" else low
+
+
+def fold_text(text: str) -> str:
+    """Plegado de mayúsculas de las comparaciones de texto (tramo 9).
+
+    `str.lower` sobre la cadena entera depende del contexto («ΑΣ» -> «ας», «ΑΣx» -> «ασx») y
+    puede alargarla («İ» -> «i̇»): una regla dejaría de casar con su propio texto o `?` contaría
+    mal. Se pliega carácter a carácter. Consecuencia: «İ» solo casa consigo misma, no con «i».
+    """
+    if text.isascii():
+        return text.lower()
+    low = text.lower()
+    if len(low) == len(text):
+        # En CPython la única regla de contexto de `lower` es la sigma final y el único carácter
+        # que se alarga es U+0130 («İ»): sin «İ», basta igualar las sigmas (mismo resultado que
+        # carácter a carácter, unas 13 veces más rápido con textos largos).
+        return low.replace("ς", "σ")
+    return "".join(map(_fold_char, text))
+
+
 def _string_matcher(value: SigmaString) -> TextMatcher:
     cased = isinstance(value, SigmaCasedString)
     parts: list[str | SpecialChars] = []
@@ -133,7 +162,7 @@ def _string_matcher(value: SigmaString) -> TextMatcher:
     multi = SpecialChars.WILDCARD_MULTI
 
     def fold(text: str) -> str:
-        return text if cased else text.lower()
+        return text if cased else fold_text(text)
 
     if not parts:
         return lambda t: t == ""
@@ -141,20 +170,24 @@ def _string_matcher(value: SigmaString) -> TextMatcher:
         literal = fold("".join(p for p in parts if isinstance(p, str)))
         if cased:
             return lambda t: t == literal
-        return lambda t: t.lower() == literal
+        return lambda t: fold_text(t) == literal
     if parts == [multi]:
         return lambda t: True
     if len(parts) == 2 and parts[0] == multi and isinstance(parts[1], str):
         suffix = fold(parts[1])
-        return (lambda t: t.endswith(suffix)) if cased else (lambda t: t.lower().endswith(suffix))
+        return (
+            (lambda t: t.endswith(suffix)) if cased else (lambda t: fold_text(t).endswith(suffix))
+        )
     if len(parts) == 2 and parts[1] == multi and isinstance(parts[0], str):
         prefix = fold(parts[0])
         return (
-            (lambda t: t.startswith(prefix)) if cased else (lambda t: t.lower().startswith(prefix))
+            (lambda t: t.startswith(prefix))
+            if cased
+            else (lambda t: fold_text(t).startswith(prefix))
         )
     if len(parts) == 3 and parts[0] == multi and parts[2] == multi and isinstance(parts[1], str):
         needle = fold(parts[1])
-        return (lambda t: needle in t) if cased else (lambda t: needle in t.lower())
+        return (lambda t: needle in t) if cased else (lambda t: needle in fold_text(t))
     # Tramos entre `*`, cada uno de longitud fija (literales y `?`). Traducir cada `*` a `.*` daba
     # un retroceso n^k con k asteriscos (decisión 39). Basta la primera aparición de cada tramo
     # intermedio: una posterior deja menos texto al resto, que empieza por `*`. El grupo atómico
@@ -164,13 +197,17 @@ def _string_matcher(value: SigmaString) -> TextMatcher:
         if p == multi:
             segments.append("")
         else:
-            segments[-1] += re.escape(p) if isinstance(p, str) else "."
+            segments[-1] += re.escape(fold(p)) if isinstance(p, str) else "."
     pattern = segments[0]
     if len(segments) > 1:
         pattern += "".join(f"(?>.*?{s})" for s in segments[1:-1] if s) + ".*" + segments[-1]
-    flags = re.DOTALL if cased else re.DOTALL | re.IGNORECASE
-    compiled = re.compile(pattern, flags)
-    return lambda t: compiled.fullmatch(t) is not None
+    # Se pliega con `fold_text`, como en los atajos de arriba, y no con `re.IGNORECASE`: este
+    # casa «ı» con «I», y la misma regla daría resultados distintos según dónde vayan los
+    # comodines.
+    compiled = re.compile(pattern, re.DOTALL)
+    if cased:
+        return lambda t: compiled.fullmatch(t) is not None
+    return lambda t: compiled.fullmatch(fold_text(t)) is not None
 
 
 def _regex_leaf(field: str, value: SigmaRegularExpression) -> Predicate:
@@ -237,7 +274,7 @@ def _fieldref_leaf(field: str, ref: SigmaFieldReference) -> Predicate:
 
     def compare(a: str, b: str) -> bool:
         if not cased:
-            a, b = a.lower(), b.lower()
+            a, b = fold_text(a), fold_text(b)
         if starts and ends:
             return b in a
         if starts:
@@ -327,10 +364,10 @@ def compile_leaf(field: str, value: SigmaType) -> Predicate:
         return _on_text(field, _string_matcher(value))
     if isinstance(value, SigmaNumber):
         literal = str(value.number).lower()
-        return _on_text(field, lambda t: t.lower() == literal)
+        return _on_text(field, lambda t: fold_text(t) == literal)
     if isinstance(value, SigmaBool):
         literal = str(value.boolean).lower()
-        return _on_text(field, lambda t: t.lower() == literal)
+        return _on_text(field, lambda t: fold_text(t) == literal)
     raise Unsupported(NO_SOPORTADO, f"tipo de valor {type(value).__name__}")
 
 

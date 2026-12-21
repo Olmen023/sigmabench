@@ -382,6 +382,32 @@ revisión Opus.**
     `tests/test_toy.py`, que todavía no las ha revisado nadie;
   - después, el commit definitivo.
 
+**Cierre del tramo 9 (2026-12-21).**
+- **Ronda 5 completa:** 47 mutantes. Murieron 44 (K18 incluido), K40 y K41 se matan endureciendo
+  `test_robustez.py` y K05 es equivalente (`docs/mutaciones.md`, ronda 5).
+- **Revisión Opus de las pruebas nuevas.** Encontró que el generador de propiedades nunca ponía
+  comodines en medio. Al añadirlos salió un **tercer error real**: el camino por expresión
+  regular de `_string_matcher` plegaba con `re.IGNORECASE` («ı»~«I») y los atajos con
+  `str.lower`.
+  - La segunda revisión Opus vio que `str.lower` sobre la cadena entera tampoco basta: depende
+    del contexto (la sigma final, «ΑΣ*» contra «ΑΣx») y alarga «İ» (`?`).
+  - Ahora todos los caminos y `fieldref` pliegan con `fold_text`: `lower` carácter a carácter,
+    sin contexto, conservando la longitud, con ς→σ y con el texto ASCII por `str.lower`.
+  - «İ» solo casa consigo misma, no con «i». Antes, `contains: i` casaba con un evento que
+    tuviera «İ».
+  - Hay 8 casos nuevos en `test_sigma_eval.py`. Contra `759734f` fallan 3 (`ΑΣ*`, `*ΑΣ*` y
+    `a*ı`). Contra el plegado intermedio con `str.lower`, que no llegó a commit, fallaban 6.
+  - Números y booleanos también pliegan con `fold_text`.
+  - La referencia de propiedades implementa la regla aparte.
+  - Los informes no cambian.
+- **Endurecido tras la revisión:**
+  - el ID esperado en `normalize_technique`;
+  - `once == name` en las tácticas;
+  - los límites de `_TECH_IN_PATH` y dos IDs en una misma parte;
+  - dominios `ejemplo.org`.
+- **Sin aplicar, por economía:** quitar las propiedades algebraicas, que son redundantes con la
+  referencia. Las pidió la decisión 41a y cuestan poco.
+
 ## Dudas abiertas
 
 - El autor de los commits locales lleva un correo personal: hay que decidir antes del primer push

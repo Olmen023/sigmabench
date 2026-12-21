@@ -82,7 +82,10 @@ def test_comodines_sin_retroceso_polinomico(glob: str, size: int) -> None:
 
 
 def _reference(glob: str) -> re.Pattern[str]:
-    """Traducción directa (la anterior al arreglo): correcta pero polinómica."""
+    """Traducción directa (la anterior al arreglo): correcta pero polinómica.
+
+    Usa `IGNORECASE`, no `fold_text`: los alfabetos de estas pruebas (ASCII y el signo Kelvin)
+    pliegan igual con los dos, así que comparan solo la estructura de los comodines."""
     body = "".join(".*" if c == "*" else "." if c == "?" else re.escape(c) for c in glob)
     return re.compile(body, re.DOTALL | re.IGNORECASE)
 
@@ -131,11 +134,12 @@ def test_comodines_con_escapes_y_unicode_equivalen() -> None:
 def test_lector_json_anidado_es_error_de_la_muestra(tmp_path: Path) -> None:
     path = tmp_path / "x.json"
     path.write_text(DEEP_JSON, encoding="utf-8")
-    with pytest.raises(ValueError, match="anidado"):
+    # El mensaje nombra el fichero (ronda 5 de mutación, K40).
+    with pytest.raises(ValueError, match=r"^x\.json: JSON demasiado anidado"):
         list(JsonEventReader().read(path))
     line = tmp_path / "x.jsonl"
     line.write_text(DEEP_JSON + "\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="anidado"):
+    with pytest.raises(ValueError, match=r"^x\.jsonl: JSON demasiado anidado"):
         list(JsonEventReader().read(line))
     # El runner lo declara como error de esa muestra y sigue (no aborta la ejecución).
     sample = Sample("x.json", path, frozenset(), frozenset())
@@ -145,7 +149,7 @@ def test_lector_json_anidado_es_error_de_la_muestra(tmp_path: Path) -> None:
 
 def test_regla_de_juguete_anidada_es_valueerror(tmp_path: Path) -> None:
     (tmp_path / "r.json").write_text(DEEP_JSON, encoding="utf-8")
-    with pytest.raises(ValueError, match="anidado"):
+    with pytest.raises(ValueError, match=r"^r\.json: JSON demasiado anidado"):  # K41
         ToyRuleEngine().load_rules(tmp_path)
 
 

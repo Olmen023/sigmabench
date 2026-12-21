@@ -74,6 +74,16 @@ CASES: list[tuple[str, dict[str, Any], Event, bool]] = [
     ("comodin-es-cadena-completa", {"F": "a?c"}, {"F": "xabcx"}, False),
     ("comodin-literal-con-metacaracteres", {"F": "x.y?"}, {"F": "x.yq"}, True),
     ("comodin-metacaracteres-no-son-regex", {"F": "x.y?"}, {"F": "xzyq"}, False),
+    # Plegado sin contexto y que conserva la longitud (tramo 9): `str.lower` pliega la sigma
+    # final según lo que la rodea («ΑΣ» -> «ας», «ΑΣx» -> «ασx») e «İ» en dos caracteres.
+    ("sigma-final-igual-literal", {"F": "ΑΣ"}, {"F": "ας"}, True),
+    ("sigma-final-startswith", {"F|startswith": "ΑΣ"}, {"F": "ΑΣx"}, True),
+    ("sigma-final-contains", {"F|contains": "ΑΣ"}, {"F": "ΑΣx"}, True),
+    ("sigma-final-comodin-en-medio", {"F": "ΑΣ*Β"}, {"F": "ΑΣxΒ"}, True),
+    ("sigma-final-comodines-ordenados", {"F": "*ΑΣ*Β*"}, {"F": "ΑΣxΒ"}, True),
+    ("sigma-final-sufijo-comodin", {"F": "x*σ"}, {"F": "xΣ"}, True),
+    ("i-con-punto-es-un-caracter-para-interrogacion", {"F": "a?b"}, {"F": "aİb"}, True),
+    ("i-sin-punto-no-es-i", {"F": "a*ı"}, {"F": "aI"}, False),
     # cased
     ("cased-si", {"F|cased": "Abc"}, {"F": "Abc"}, True),
     ("cased-no", {"F|cased": "Abc"}, {"F": "abc"}, False),

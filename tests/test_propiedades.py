@@ -32,10 +32,12 @@ from sigmabench.sigma_eval import Predicate, compile_condition, compile_leaf
 # Evaluador
 # ---------------------------------------------------------------------------------------------
 
-# Sin `*`, `?` ni `\` (comodines y escape de Sigma); con mayúsculas, acentos y caracteres cuyo
-# plegado cambia la longitud («İ» -> «i̇»).
-_ALPHABET = "aAbBcC019 _.-xXzZáÁßİıΣσ"
-_MODIFIERS = ("eq", "contains", "startswith", "endswith")
+# Sin `*`, `?` ni `\` (comodines y escape de Sigma); con mayúsculas, acentos, caracteres cuyo
+# plegado cambia la longitud («İ» -> «i̇») y las tres sigmas («Σσς»).
+_ALPHABET = "aAbBcC019 _.-xXzZáÁßİıΣσς"
+# `prefix*suffix` y `*a*b*` (comodines en medio) van por el camino de expresión regular del
+# evaluador; los otros cuatro por atajos de `str`. Los dos caminos deben plegar igual.
+_MODIFIERS = ("eq", "contains", "startswith", "endswith", "prefix*suffix", "*a*b*")
 _FIELDS = ("F", "G")
 
 
@@ -47,26 +49,50 @@ def _swap_case(rng: random.Random, text: str) -> str:
     return "".join(c.swapcase() if rng.random() < 0.5 else c for c in text)
 
 
+def _halves(needle: str) -> tuple[str, str]:
+    k = len(needle) // 2
+    return needle[:k], needle[k:]
+
+
 def _node(field: str, modifier: str, needle: str) -> ConditionFieldEqualsValueExpression:
+    a, b = _halves(needle)
     pattern = {
         "eq": needle,
         "contains": f"*{needle}*",
         "startswith": f"{needle}*",
         "endswith": f"*{needle}",
+        "prefix*suffix": f"{a}*{b}",
+        "*a*b*": f"*{a}*{b}*",
     }[modifier]
     return ConditionFieldEqualsValueExpression(field, SigmaString(pattern))
 
 
+def _ref_fold(text: str) -> str:
+    """La regla documentada, escrita aparte: cada carácter por separado con `lower`; si eso lo
+    alarga se deja igual; la sigma final es sigma. (Una referencia con `str.lower` de cadena
+    entera heredaría su dependencia del contexto.)"""
+    out = []
+    for c in text:
+        low = c.lower()
+        out.append(c if len(low) > 1 else {"ς": "σ"}.get(low, low))
+    return "".join(out)
+
+
 def _ref_text(modifier: str, needle: str, text: str) -> bool:
-    """Referencia directa: el código pliega con `str.lower`, no con `casefold`."""
-    t, n = text.lower(), needle.lower()
+    t, n = _ref_fold(text), _ref_fold(needle)
     if modifier == "eq":
         return t == n
     if modifier == "contains":
         return n in t
     if modifier == "startswith":
         return t.startswith(n)
-    return t.endswith(n)
+    if modifier == "endswith":
+        return t.endswith(n)
+    a, b = (_ref_fold(h) for h in _halves(needle))
+    if modifier == "prefix*suffix":
+        return len(t) >= len(a) + len(b) and t.startswith(a) and t.endswith(b)
+    i = t.find(a)
+    return i >= 0 and t.find(b, i + len(a)) >= 0
 
 
 def _ref_leaf(field: str, modifier: str, needle: str, event: Event) -> bool:
@@ -201,8 +227,8 @@ def test_el_orden_de_una_lista_and_or_no_cambia_el_resultado() -> None:
 _AUTHOR_TOKENS = (
     "Ana", "Beto", "ana@ejemplo.org", "<beto@ejemplo.org>", "mailto:c@ejemplo.org",
     "x+y@sub.ejemplo.org", "@alias", "(@alias)", "(", ")", "[", "]", "<", ">", ",", ";",
-    "/", "-", ".", "@", "ejemplo.org", "\t", "\n", "  ", "x@", "y.org", "u@mailto:",
-    "x@<a@ejemplo.org>y.org", "x@(a@ejemplo.org)y.org",
+    "/", "-", ".", "@", "ejemplo.org", "\t", "\n", "  ", "x@", "u@mailto:",
+    "x@<a@ejemplo.org>ejemplo.org", "x@(a@ejemplo.org)ejemplo.org",
 )  # fmt: skip
 
 
@@ -212,12 +238,12 @@ def _author(rng: random.Random) -> str:
 
 
 def test_clean_author_no_empalma_un_correo_al_quitar_otro() -> None:
-    # Quitar `<a@b.co>` de `x@<a@b.co>y.org` junta `x@` con `y.org`: aparece un correo nuevo.
-    anidado = "x@<" * 100 + "a@b.co" + ">y.org" * 100
-    for raw in ("x@<a@b.co>y.org", "q@(a@b.co)w.org", "x@mailto:a@b.co.org", anidado):
-        out, removed = clean_author(raw)
-        assert removed
-        assert out is None or EMAIL_RE.search(out) is None, (raw, out)
+    # Quitar `<a@ejemplo.org>` de `x@<a@ejemplo.org>ejemplo.org` junta `x@` con `ejemplo.org`.
+    # Casos simples en test_integracion; aquí, el tope de pasadas con 100 niveles anidados.
+    raw = "x@<" * 100 + "a@ejemplo.org" + ">ejemplo.org" * 100
+    out, removed = clean_author(raw)
+    assert removed
+    assert out is None or EMAIL_RE.search(out) is None, out
 
 
 def test_clean_author_sin_correo_devuelve_la_entrada_intacta() -> None:
@@ -233,7 +259,7 @@ def test_clean_author_sin_correo_devuelve_la_entrada_intacta() -> None:
     assert seen > 100  # la propiedad se ejerce de verdad
 
 
-def test_clean_author_nunca_deja_un_correo_y_es_idempotente() -> None:
+def test_clean_author_nunca_deja_un_correo() -> None:
     rng = random.Random(41_007)
     for _ in range(3000):
         raw = _author(rng)
@@ -398,20 +424,24 @@ def test_el_orden_de_las_muestras_solo_mueve_las_listas_por_muestra() -> None:
 _TECH_NOISE = "tT0123456789. \tabx-_"
 
 
-def _tech_candidate(rng: random.Random) -> str:
+def _tech_candidate(rng: random.Random) -> tuple[str, str | None]:
+    """(texto, ID esperado). El ruido no tiene esperado conocido (puede ser válido por azar)."""
     if rng.random() < 0.5:
         digits = f"{rng.randint(0, 9999):04d}"
         sub = f".{rng.randint(0, 999):03d}" if rng.random() < 0.5 else ""
-        return rng.choice(("", " ", "\t")) + rng.choice("tT") + digits + sub + rng.choice(("", " "))
-    return "".join(rng.choice(_TECH_NOISE) for _ in range(rng.randint(0, 9)))
+        pad = rng.choice(("", " ", "\t")), rng.choice(("", " "))
+        return pad[0] + rng.choice("tT") + digits + sub + pad[1], f"T{digits}{sub}"
+    return "".join(rng.choice(_TECH_NOISE) for _ in range(rng.randint(0, 9))), None
 
 
 def test_normalizar_tecnica_es_idempotente_y_mayuscula() -> None:
     rng = random.Random(41_013)
     valid = 0
     for _ in range(3000):
-        raw = _tech_candidate(rng)
+        raw, expected = _tech_candidate(rng)
         once = normalize_technique(raw)
+        if expected is not None:
+            assert once == expected, raw
         if once is None:
             continue
         valid += 1
@@ -425,7 +455,7 @@ def test_normalizar_tactica_es_idempotente() -> None:
     pool = sorted(TACTICS) + ["", "x", "defense evasion x", "t1059"]
     valid = 0
     for _ in range(3000):
-        raw = rng.choice(pool)
+        name = raw = rng.choice(pool)
         raw = "".join(rng.choice((c.upper(), c.lower())) for c in raw)
         raw = raw.replace("-", rng.choice(("-", " ", "_", "  ")))
         raw = rng.choice(("", " ", "\t")) + raw + rng.choice(("", " "))
@@ -433,7 +463,7 @@ def test_normalizar_tactica_es_idempotente() -> None:
         if once is None:
             continue
         valid += 1
-        assert once in TACTICS
+        assert name in TACTICS and once == name, (name, raw, once)
         assert normalize_tactic(once) == once
     assert valid > 1000
 
@@ -461,6 +491,17 @@ def test_etiquetas_de_la_ruta_son_las_que_se_pusieron_en_ella() -> None:
                 sub = f".{rng.randint(0, 999):03d}" if rng.random() < 0.5 else ""
                 techniques.add(f"T{num}{sub}")
                 parts.append(f"{rng.choice('tT')}{num}{sub}")
+            elif kind < 0.8:
+                # Dos IDs en una misma parte, unidos por `_` o `-`: cuentan los dos.
+                ids = [f"T{rng.randint(0, 9999):04d}" for _ in range(2)]
+                techniques.update(ids)
+                parts.append(rng.choice("_-").join(ids))
+            elif kind < 0.9:
+                # Pegados a letras o dígitos no son IDs: `xT1059`, `T10590`.
+                num = f"{rng.randint(0, 9999):04d}"
+                parts.append(
+                    rng.choice((f"x{rng.choice('tT')}{num}", f"T{num}{rng.randint(0, 9)}"))
+                )
             else:
                 parts.append(rng.choice(noise))
         parts.append("m.evtx")

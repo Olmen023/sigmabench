@@ -691,6 +691,7 @@ def test_rules_commit_exige_la_raiz_de_la_release(
         # Quitar un correo no puede juntar dos mitades en otro nuevo (fallaba antes de e102f88).
         ("Equipo A x@<persona@ejemplo.org>ejemplo.org Equipo B", ("Equipo A Equipo B", True)),
         ("x@(persona@ejemplo.org)ejemplo.org", (None, True)),
+        ("x@mailto:persona@ejemplo.org.org", ("x@", True)),
         ("Equipo A ( ( ( persona@ejemplo.org ) ) ) Equipo B", ("Equipo A Equipo B", True)),
         ("Equipo A ((((persona@ejemplo.org)))), Equipo B", ("Equipo A, Equipo B", True)),
         # Ronda 4 (A04): quitar el correo deja «(Empresa, ())»; hacen falta varias pasadas.

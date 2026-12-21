@@ -31,8 +31,12 @@ First version.
   directory, time zone, locale, `PYTHONHASHSEED` and input path form.
 - Line coverage of `src/` measured with the standard library (`docs/cobertura.md`), with tests
   for the uncovered branches.
-- Manual mutation testing records of the evaluator, metrics, labels, EVTX reader, runner, CLI and report
-  (`docs/mutaciones.md`); surviving mutants are killed by new tests or justified.
+- Manual mutation testing records of the evaluator, metrics, labels, EVTX reader, runner, CLI,
+  report and toy engine (`docs/mutaciones.md`); surviving mutants are killed by new tests or
+  justified.
+- Property-based tests with the standard library (`tests/test_propiedades.py`, fixed seeds).
+- Synthetic performance benchmark (`benchmarks/bench.py`, results in `docs/rendimiento.md`) and a
+  step-by-step guide to reproduce the published report (`docs/reproducir.md`).
 - Rule `author` fields in reports drop e-mail addresses when loaded; `author_email_omitted` flags it.
 
 ### Security
@@ -40,3 +44,13 @@ First version.
 - Robustness against hostile input (`docs/robustez.md`): linear-time e-mail removal and wildcard
   matching (previously quadratic and polynomial), and deeply nested JSON reported as invalid
   input instead of crashing the run.
+- Removing an e-mail address from `author` can no longer join two fragments into a new address;
+  if one would survive, the author is dropped.
+
+### Fixed
+
+- The JSON Lines reader splits records on `\n` only, so U+2028, U+2029 and U+0085 inside JSON
+  strings no longer break an event.
+- Case-insensitive string comparisons fold character by character (`fold_text`): no more
+  context-dependent final sigma or length-changing `İ` from `str.lower`, and wildcards in the
+  middle of a value no longer use `re.IGNORECASE` (which matched e.g. `ı` with `I`).
