@@ -29,7 +29,7 @@ están en [diseno.md](diseno.md).
 - Dos técnicas casan si son iguales o una es la padre de la otra: `T1059` casa con `T1059.001`,
   pero `T1059.001` no casa con `T1059.003` [P3].
 - Una regla sin etiquetas al nivel de la muestra no es comparable con ella; sus disparos ahí van a
-  `unscored` [P2, D9].
+  `unscored` (`diseno.md`) [P2].
 - El crédito por etiqueta exige que la regla declare esa etiqueta **y** que case con la muestra;
   una regla de otra técnica no puntúa por la táctica que comparte [D10].
 - Equivalencia de tácticas: las reglas de SigmaHQ r2026-07-01 usan `stealth` y

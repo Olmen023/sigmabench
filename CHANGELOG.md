@@ -58,3 +58,6 @@ First version.
   `RecursionError`) are excluded as `regex_invalido` instead of `error_pipeline`.
 - A rule with an invalid `status` is excluded as `error_parseo` instead of aborting the load of
   the whole rules directory (found by fuzzing, `docs/robustez.md`).
+- A corrupt EVTX that yields no records (missing, truncated or zeroed chunks, or a header
+  declaring more chunks than the file holds) is reported as a sample error instead of a clean sample with 0 events. A valid empty
+  EVTX is still not an error.

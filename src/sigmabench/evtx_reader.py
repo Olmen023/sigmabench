@@ -8,6 +8,7 @@ probarla con dicts escritos a mano, sin ningún .evtx.
 from __future__ import annotations
 
 import json
+import struct
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
@@ -43,6 +44,41 @@ RecordSource = Callable[[Path], Iterator[Any]]
 
 def _native_records(path: Path) -> Iterator[Any]:
     return iter(PyEvtxParser(str(path)).records_json())
+
+
+# Estructura fija de un .evtx: bloque de cabecera y, detrás, chunks de tamaño fijo.
+_HEADER_SIZE = 4096
+_CHUNK_SIZE = 65536
+_CHUNK_COUNT_AT = 42  # u16 en la cabecera del fichero
+_FREE_SPACE_AT = 48  # u32 en la cabecera del chunk: dónde acaban sus registros
+_CHUNK_HEADER_SIZE = 512  # espacio libre aquí = chunk sin registros
+
+
+def _corruption(path: Path) -> str | None:
+    """Por qué un fichero que no da ningún registro está corrupto; None si está vacío de verdad.
+
+    Decisión 45: la biblioteca lee en silencio como 0 registros un fichero truncado o a ceros. La
+    cabecera ya la valida ella al abrir. Puede haber más chunks de los declarados (sin usar), pero
+    no menos.
+    """
+    with path.open("rb") as fh:
+        (declared,) = struct.unpack_from("<H", fh.read(_HEADER_SIZE), _CHUNK_COUNT_AT)
+        present = (path.stat().st_size - _HEADER_SIZE) // _CHUNK_SIZE
+        if present < declared:
+            return f"declara {declared} chunks y hay {present} completos"
+        for n in range(present):
+            fh.seek(_HEADER_SIZE + n * _CHUNK_SIZE)
+            chunk = fh.read(_CHUNK_HEADER_SIZE)
+            if not chunk.startswith(b"ElfChnk\x00"):
+                if n < declared:
+                    return f"el chunk {n + 1} no tiene firma"
+                continue  # chunk de más, sin usar
+            (free,) = struct.unpack_from("<I", chunk, _FREE_SPACE_AT)
+            if free > _CHUNK_HEADER_SIZE:
+                return f"el chunk {n + 1} declara registros y no se lee ninguno"
+            if free < _CHUNK_HEADER_SIZE:
+                return f"el chunk {n + 1} tiene un espacio libre incoherente"
+    return None
 
 
 def _text(value: Any) -> Any:
@@ -192,9 +228,10 @@ class EvtxEventReader:
             if not (isinstance(exc, Exception) or _is_panic(exc)):
                 raise
             raise ValueError(f"no se pudo abrir el fichero EVTX: {_clean(exc, path)}") from None
-        return self._events(records)
+        # La estructura solo se comprueba en un fichero real, no con un origen inyectado.
+        return self._events(records, path if self._source is _native_records else None)
 
-    def _events(self, records: Iterator[Any]) -> Iterator[Event]:
+    def _events(self, records: Iterator[Any], path: Path | None) -> Iterator[Event]:
         valid = 0
         consecutive = 0
         while True:
@@ -226,6 +263,8 @@ class EvtxEventReader:
             yield event
         if valid == 0 and self.records_skipped > 0:
             raise ValueError(f"ningún registro EVTX legible ({self.records_skipped} fallidos)")
+        if valid == 0 and path is not None and (reason := _corruption(path)) is not None:
+            raise ValueError(f"EVTX corrupto: {reason}")
 
 
 def _clean(exc: BaseException, path: Path) -> str:

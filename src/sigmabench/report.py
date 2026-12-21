@@ -102,7 +102,7 @@ def _is_release_top(name: str) -> bool:
 def check_rules_root(
     sources: Iterable[str], engine: str, declared_meta: Mapping[str, str] | None
 ) -> None:
-    """Con `rules_commit` declarado, `--rules` debe ser la raíz de la release (decisión 31).
+    """Con `rules_commit` declarado, `--rules` debe ser la raíz de la release (decisión 35).
 
     Si no lo es, los enlaces apuntarían a rutas inexistentes en SigmaHQ: mejor fallar (salida 2).
     """

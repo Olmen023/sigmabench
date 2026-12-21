@@ -44,8 +44,8 @@ descarga ninguna, así que se mide con la biblioteca estándar.
 
 ## Líneas que se cubrieron
 
-Las 30 líneas nuevas tienen una prueba en `tests/test_cobertura.py` que comprueba el
-comportamiento de esa rama:
+Las 31 líneas nuevas (30 más la 171 de `pysigma_engine.py`, de la corrección de abajo)
+tienen una prueba en `tests/test_cobertura.py` que comprueba el comportamiento de esa rama:
 
 - `sigma_eval.py`: tramos de texto contiguos que se unen; comparación numérica con un valor que
   no es número ni texto; `CompareOperators.NEQ`, que pySigma 2.x no entrega pero existe, se
@@ -190,13 +190,13 @@ usuario; en las que se pudo, se comprobó empíricamente.
 | Fichero:línea | Salida sin ver | Justificación |
 |---|---|---|
 | `cli.py:222` | `except PackageNotFoundError`: otra excepción | Defensiva: con un nombre no vacío solo saldría otra excepción si los metadatos instalados están corruptos o no se pueden leer (por ejemplo `OSError`), nunca por una entrada del usuario. Los nombres salen de las constantes `ENGINE_PACKAGES` y `READER_PACKAGES`, todas no vacías (con `""` saldría `ValueError`). |
-| `evtx_reader.py:63` | `except ValueError`: otra excepción | `int(texto, 0)` solo lanza `ValueError`. Se probó con 20.000 textos aleatorios y raros (dígitos Unicode, 5000 dígitos, sustitutos, `\x00`, guiones bajos...): ninguna otra excepción. |
+| `evtx_reader.py`, `_to_int` | `except ValueError`: otra excepción | `int(texto, 0)` solo lanza `ValueError`. Se probó con 20.000 textos aleatorios y raros (dígitos Unicode, 5000 dígitos, sustitutos, `\x00`, guiones bajos...): ninguna otra excepción. |
 | `sigma_eval.py:232` | `except ValueError` de `ipaddress.ip_address` | Igual: solo `ValueError`, con las mismas entradas. |
 | `sigma_eval.py:255` | `except ValueError` de `float(texto)` | Igual: solo `ValueError`, con las mismas entradas (`float("1e999")` da `inf`, no excepción, y lo cubre la prueba de números no finitos). |
 | `sigma_eval.py:219` | `except (re.error, OverflowError, RecursionError)`: otra excepción | Solo quedan `MemoryError` y las interrupciones, que deben propagarse. |
 | `sigma_eval.py:170` | el filtro `if isinstance(p, str)` del `join` | Inalcanzable: está dentro de la rama `all(isinstance(p, str) for p in parts)`, así que todo `p` es `str`. El filtro solo estrecha el tipo para mypy. |
 | `runner.py:105` | `rest` es `None` | Inalcanzable: `_PATH_REST` admite la cadena vacía, así que `match` siempre devuelve un objeto. Lo fija `test_el_resto_de_una_ruta_siempre_casa`: si el patrón dejara de admitir lo vacío, la prueba falla y la rama pasa a necesitar la suya. |
-| `evtx_reader.py:191`, `:207` | del compilador | `except BaseException` atrapa todo, así que la salida «no coincide» (el `RERAISE` del compilador) no existe. Lo que sí es código, el `raise` si no es `Exception` ni pánico de Rust, está cubierto. |
+| `evtx_reader.py`, `read` y `_events` | del compilador | `except BaseException` atrapa todo, así que la salida «no coincide» (el `RERAISE` del compilador) no existe. Lo que sí es código, el `raise` si no es `Exception` ni pánico de Rust, está cubierto. |
 
 Las capturas `except Exception` de `pysigma_engine.py` también tienen un «no coincide» posible
 (`BaseException` que no es `Exception`, como `KeyboardInterrupt`), y ese caso sí está probado:

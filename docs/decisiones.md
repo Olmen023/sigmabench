@@ -74,8 +74,8 @@
 17. **Registros corruptos.** Fichero que no se abre -> `ValueError` (muestra con error). Registros
     sueltos que fallan -> se saltan y se cuentan (`records_skipped` por muestra y en el resumen);
     la muestra no es error pero se lista como parcial. Si fallan todos -> `ValueError`. 0 registros
-    y 0 fallos es válido. El lector itera con `next()` manual dentro de `try`, con tope de fallos
-    consecutivos, y convierte las excepciones propias de la librería en `ValueError`; el runner no
+    y 0 fallos es válido (salvo EVTX corrupto, decisión 45). El lector itera con `next()` manual
+    dentro de `try`, con tope de fallos consecutivos, y convierte las excepciones propias de la librería en `ValueError`; el runner no
     amplía su `except`. Ningún texto de error lleva rutas absolutas.
 18. **Alcance de reglas.** Se cargan todas y solo se evalúan las de `logsource.product: windows`.
     Las demás se excluyen con motivo y se listan (id y motivo) en el informe: producto distinto o
@@ -445,6 +445,40 @@ revisión Opus.**
     - **Resultados:** van en `docs/robustez.md`, en una sección nueva. Un error real se arregla
       con una prueba que falle primero.
 
+44. **Tramo 12: ronda 6 de mutación sobre el código nuevo de los tramos 9 a 11.** Lo decide el
+    orquestador. Ese código no ha pasado ninguna ronda:
+    - `sigma_eval.fold_text`, `_fold_char` y su uso en `_string_matcher`, `fieldref`, números y
+      booleanos;
+    - las excepciones capturadas en `_regex_leaf`;
+    - la guarda de `status` en `pysigma_engine._load_rule`;
+    - `models._tidy` y el bucle de `clean_author`;
+    - `toy.JsonEventReader` con `split("\n")`.
+
+    Se sigue el método de siempre: un mutante cada vez, con restauración de bytes. Cada
+    superviviente se mata con una prueba o se justifica como equivalente. Va en
+    `docs/mutaciones.md`, ronda 6.
+
+45. **Un EVTX corrupto que no da ningún evento es un error de la muestra, no 0 eventos.**
+    Decidido por el mantenedor el 2026-12-21 («sí, que marque error»). El criterio lo fija el
+    orquestador.
+    - Solo se comprueba cuando la lectura acaba sin ningún registro, ni válido ni saltado. La
+      muestra queda con `error` = «ValueError: EVTX corrupto: <motivo>» si:
+      - el fichero tiene menos chunks completos (65536 bytes) de los que declara la cabecera;
+      - un chunk declarado no tiene la firma `ElfChnk`;
+      - un chunk firmado, declarado o no, dice tener registros (su espacio libre empieza después
+        del byte 512) y no se lee ninguno, o ese desplazamiento cae dentro de su cabecera.
+    - Una cabecera de fichero incompleta (menos de 4096 bytes) o sin firma ya era error: la
+      biblioteca no la abre.
+    - **Vacío legítimo**, sin error: todos los chunks declarados están completos, firmados y sin
+      registros, o se declaran 0 chunks y ninguno de los presentes dice tener registros. Tener
+      más chunks de los declarados no es corrupción: pasa en 19 de las 278 muestras, y los de más
+      no tienen firma.
+    - **Límite:** no se distinguen de un vacío un chunk con registros cuyo espacio libre se haya
+      alterado justo a 512, ni una cabecera que declare 0 chunks con los chunks a ceros.
+    - Con al menos un evento leído no cambia nada. Un fichero truncado del que se leen los
+      primeros chunks conserva sus eventos **sin aviso** (ver «Dudas abiertas»).
+    - Ninguna de las 278 muestras cumple el criterio y el informe provisional no cambia.
+
 ## Dudas abiertas
 
 - El autor de los commits locales lleva un correo personal: hay que decidir antes del primer push
@@ -453,8 +487,12 @@ revisión Opus.**
   generación de reglas Sigma con LLM); en PyPI está libre. Lo decide el mantenedor.
 - Firma del borrador del sidecar de técnicas por el mantenedor.
 - Cotejar `rules_commit` con `version.txt` (decisión 35).
-- EVTX corruptos que se leen en silencio como 0 eventos (tramo 11, `docs/robustez.md`). Hay que
-  decidir si el lector debe declarar `error` cuando el fichero no da ningún registro y la cabecera
-  promete chunks (o siempre que salgan 0 eventos). En el informe provisional no cambia nada: las
-  278 muestras tienen al menos un evento.
+- Técnicas sacadas del nombre del fichero (T1098, T1178 y T1186, en 3 de las 278 muestras). Dos
+  están retiradas en ATT&CK (T1178 es hoy T1134.005; T1186, T1055.013), y por eso el informe
+  provisional da T1178 como no detectada aunque la regla de SID History dispara en su muestra.
+  Además, esas 3 muestras se comparan por técnica, aunque el informe dice que «el resultado es solo
+  por táctica» (y aclara entre paréntesis que hay técnicas sacadas de nombres de fichero). Corregirlo cambia cifras del informe provisional.
+- EVTX con pérdida parcial (decisión 45): si se lee algún evento pero faltan chunks declarados,
+  la muestra sale sin aviso. Marcarla como error descartaría los eventos leídos; avisar sin
+  descartarlos pediría un campo nuevo en el esquema. No ocurre en ninguna de las 278 muestras.
 - Fijar por SHA `actions/checkout` y `astral-sh/setup-uv` en `.github/workflows/ci.yml` (requiere red).

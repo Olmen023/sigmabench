@@ -432,3 +432,75 @@ fallaba antes:
 
     En Linux, o con el modo UTF-8 de Python, esas pruebas también pasan con el mutante. La ronda
     se ejecutó en Windows.
+
+# Ronda 6: plegado, regex, `status`, autores y EVTX corrupto (decisiones 44 y 45)
+
+Mismo método: un mutante cada vez, en un solo proceso, con restauración de los bytes. Se aplican
+al código nuevo de los tramos 9 a 11 (L01–L32) y a la comprobación de EVTX corrupto (L33–L47).
+`models.py` = `Mo.py`; `evtx_reader.py` = `X.py`; el resto, como en las rondas anteriores.
+
+Resumen: 47 mutantes; 36 matados por las pruebas que ya tenía el tramo; 4 supervivientes matados
+con una prueba nueva (L16, L18, L29 y L34); 7 equivalentes. La ronda no encontró errores reales. Sí
+descubrió código muerto en `_corruption`: comprobaba la cabecera del fichero, que la biblioteca ya
+valida al abrir, y se eliminó. L33–L47 se pasaron sobre la versión final de esa función.
+
+| Id | Fichero:función | Cambio | Resultado | Mata |
+|---|---|---|---|---|
+| L01 | E.py:fold_text | sin vía ASCII (pasa a la vía rápida general) | equivalente (nota 13) | — |
+| L02 | E.py:fold_text | vía ASCII no pliega (devuelve el texto) | matado | `test_sigma_eval.py::test_modificador[igual-ignora-mayusculas]` |
+| L03 | E.py:fold_text | vía rápida sin replace(ς, σ) | matado | `test_sigma_eval.py::test_modificador[sigma-final-startswith]` |
+| L04 | E.py:fold_text | comprobación de longitud invertida (== a !=) | matado | `test_sigma_eval.py::test_modificador[i-con-punto-es-un-caracter-para-interrogacion]` |
+| L05 | E.py:fold_text | comprobación de longitud siempre verdadera | matado | `test_sigma_eval.py::test_modificador[i-con-punto-es-un-caracter-para-interrogacion]` |
+| L06 | E.py:fold_text | comprobación de longitud siempre falsa (siempre carácter a carácter) | equivalente (nota 13) | — |
+| L07 | E.py:fold_text | comprobación de longitud <= en vez de == | equivalente (nota 13) | — |
+| L08 | E.py:_fold_char | no conserva la longitud (devuelve lower aunque se alargue) | matado | `test_sigma_eval.py::test_modificador[i-con-punto-es-un-caracter-para-interrogacion]` |
+| L09 | E.py:_fold_char | no iguala la sigma final | matado | `test_propiedades.py::test_modificadores_de_texto_equivalen_a_la_referencia_directa` |
+| L10 | E.py:_string_matcher | fold() de reglas con lower | matado | `test_sigma_eval.py::test_modificador[sigma-final-igual-literal]` |
+| L11 | E.py:_string_matcher | igualdad: lower en vez de fold_text | matado | `test_sigma_eval.py::test_modificador[sigma-final-igual-literal]` |
+| L12 | E.py:_string_matcher | endswith: lower en vez de fold_text | matado | `test_propiedades.py::test_modificadores_de_texto_equivalen_a_la_referencia_directa` |
+| L13 | E.py:_string_matcher | startswith: lower en vez de fold_text | matado | `test_propiedades.py::test_modificadores_de_texto_equivalen_a_la_referencia_directa` |
+| L14 | E.py:_string_matcher | contains: lower en vez de fold_text | matado | `test_propiedades.py::test_modificadores_de_texto_equivalen_a_la_referencia_directa` |
+| L15 | E.py:_string_matcher | regex de comodines: lower en vez de fold_text | matado | `test_sigma_eval.py::test_modificador[sigma-final-sufijo-comodin]` |
+| L16 | E.py:_fieldref_leaf | fieldref: lower en vez de fold_text | superviviente; matado con prueba nueva | `test_mutacion6.py::test_fieldref_pliega_la_sigma_final_sin_contexto` |
+| L17 | E.py:compile_leaf | número: lower en vez de fold_text | equivalente (nota 14) | — |
+| L18 | E.py:compile_leaf | número: sin plegar el evento | superviviente; matado con prueba nueva | `test_mutacion6.py::test_numero_en_texto_se_compara_sin_distinguir_mayusculas` |
+| L19 | E.py:compile_leaf | número: literal sin lower | equivalente (nota 15) | — |
+| L20 | E.py:compile_leaf | booleano: lower en vez de fold_text | equivalente (nota 14) | — |
+| L21 | E.py:compile_leaf | booleano: sin plegar el evento | matado | `test_sigma_eval.py::test_modificador[booleano]` |
+| L22 | E.py:compile_leaf | booleano: literal sin lower | matado | `test_sigma_eval.py::test_modificador[booleano]` |
+| L23 | E.py:_regex_leaf | OverflowError sin capturar | matado | `test_ramas.py::test_regex_que_python_no_compila_por_tamano_no_es_error_inesperado[desbordamiento]` |
+| L24 | E.py:_regex_leaf | RecursionError sin capturar | matado | `test_ramas.py::test_regex_que_python_no_compila_por_tamano_no_es_error_inesperado[recursion]` |
+| L25 | P.py:_load_rule | guarda de status vuelve a is not None | matado | `test_fuzz.py::test_status_invalido_excluye_la_regla_y_sigue[bogus]` |
+| L26 | Mo.py:_tidy | una sola pasada | matado | `test_integracion.py::test_clean_author_quita_correos` |
+| L27 | Mo.py:_tidy | sin parada en el punto fijo (siempre el tope) | equivalente (nota 16) | — |
+| L28 | Mo.py:clean_author | una sola pasada (tope de 1) | matado | `test_integracion.py::test_clean_author_quita_correos` |
+| L29 | Mo.py:clean_author | tope de 2 | superviviente; matado con prueba nueva | `test_mutacion6.py::test_clean_author_necesita_varias_pasadas_con_correos_anidados` |
+| L30 | Mo.py:clean_author | no vuelve a llamar a remove_emails | matado | `test_integracion.py::test_clean_author_quita_correos` |
+| L31 | Mo.py:clean_author | al agotar el tope devuelve el texto en vez de None | matado | `test_propiedades.py::test_clean_author_no_empalma_un_correo_al_quitar_otro` |
+| L32 | T.py:read | JSONL: splitlines en vez de split(salto de línea) | matado | `test_toy.py::test_jsonl_separa_solo_por_salto_de_linea` |
+| L33 | X.py:_events | no comprueba la corrupción | matado | `test_fuzz.py::test_evtx_corrupto_sin_eventos_es_error[sin-chunk]` |
+| L34 | X.py:_events | la comprueba aunque haya eventos | superviviente; matado con prueba nueva | `test_fuzz.py::test_evtx_truncado_conserva_los_eventos_leidos` |
+| L35 | X.py:read | nunca pasa la ruta (origen nativo) | matado | `test_fuzz.py::test_evtx_corrupto_sin_eventos_es_error[sin-chunk]` |
+| L36 | X.py:read | la pasa también con orígenes inyectados | matado | `test_evtx_reader.py::test_zero_records_is_valid` |
+| L37 | X.py:_corruption | sin comprobar los chunks que faltan | matado | `test_fuzz.py::test_evtx_corrupto_sin_eventos_es_error[sin-chunk]` |
+| L38 | X.py:_corruption | exige recuento exacto (más chunks = corrupto) | matado | `test_fuzz.py::test_evtx_corrupto_sin_eventos_es_error[chunk-con-registros-sin-declarar]` |
+| L39 | X.py:_corruption | cuenta como completo el chunk a medias | matado | `test_fuzz.py::test_evtx_corrupto_sin_eventos_es_error[chunk-truncado]` |
+| L40 | X.py:_corruption | no mira la firma del chunk | matado | `test_fuzz.py::test_evtx_corrupto_sin_eventos_es_error[chunk-a-ceros]` |
+| L41 | X.py:_corruption | solo mira los chunks declarados | matado | `test_fuzz.py::test_evtx_corrupto_sin_eventos_es_error[chunk-con-registros-sin-declarar]` |
+| L42 | X.py:_corruption | espacio libre: >= en vez de > | matado | `test_fuzz.py::test_evtx_corrupto_sin_eventos_es_error[segundo-chunk-a-ceros]` |
+| L43 | X.py:_corruption | no mira si el chunk declara registros | matado | `test_fuzz.py::test_evtx_corrupto_sin_eventos_es_error[sin-registros]` |
+| L44 | X.py:_corruption | exige firma también a los chunks de más | matado | `test_fuzz.py::test_evtx_vacio_legitimo_no_es_error[espacio-reservado-a-ceros]` |
+| L45 | X.py:_corruption | recuento leído en otro desplazamiento | matado | `test_fuzz.py::test_evtx_corrupto_sin_eventos_es_error[sin-chunk]` |
+| L46 | X.py:_corruption | solo mira el primer chunk | matado | `test_fuzz.py::test_evtx_corrupto_sin_eventos_es_error[segundo-chunk-a-ceros]` |
+| L47 | X.py:_corruption | espacio libre dentro de la cabecera sin comprobar | matado | `test_fuzz.py::test_evtx_corrupto_sin_eventos_es_error[espacio-libre-menor]` |
+
+## Notas de la ronda 6
+
+13. **L01, L06 y L07 (equivalentes).** Las tres vías de `fold_text` dan el mismo resultado; las dos
+    primeras solo son más rápidas. L07 cambia `==` por `<=`, y `lower` nunca acorta una cadena.
+14. **L17 y L20 (equivalentes).** El literal de un número o de un booleano es ASCII. `lower` y
+    `fold_text` solo difieren en las sigmas y en «İ», que no producen ningún texto ASCII.
+15. **L19 (equivalente).** El texto de un número de Python solo puede llevar la letra «e», ya en
+    minúscula; pySigma rechaza infinito y NaN.
+16. **L27 (equivalente).** La parada en el punto fijo solo ahorra pasadas: si una pasada no cambia
+    el texto, las siguientes tampoco.

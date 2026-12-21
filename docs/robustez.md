@@ -111,18 +111,22 @@ excluida con motivo; también se buscan cuelgues y consumos anómalos. El script
 
 | Campaña | Semilla | Mutaciones | Sin error | `records_skipped` > 0 | `ValueError` | `OSError` | Otra excepción | Aborto | Cuelgue / > 10 s |
 |---|---|---|---|---|---|---|---|---|---|
-| EVTX, `EvtxEventReader.read` | 11 | 2000 | 1425 | 344 | 146 | 85 | 0 | 0 | 0 |
-| EVTX, `runner.run` | 11 | 2000 | 1425 | 344 | 231 como `error` de la muestra | — | 0 | 0 | 0 |
-| EVTX, `EvtxEventReader.read` | 12 | 2000 | 1599 | 182 | 154 | 65 | 0 | 0 | 0 |
-| EVTX, `runner.run` | 12 | 2000 | 1599 | 182 | 219 como `error` de la muestra | — | 0 | 0 | 0 |
+| `EvtxEventReader.read`, antes de la decisión 45 | 11 | 2000 | 1425 | 344 | 146 | 85 | 0 | 0 | 0 |
+| `EvtxEventReader.read`, antes de la decisión 45 | 12 | 2000 | 1599 | 182 | 154 | 65 | 0 | 0 | 0 |
+| `EvtxEventReader.read`, después | 11 | 2000 | 1123 | 344 | 448 | 85 | 0 | 0 | 0 |
+| `EvtxEventReader.read`, después | 12 | 2000 | 1296 | 182 | 457 | 65 | 0 | 0 | 0 |
 
-- `runner.run` convierte `ValueError` y `OSError` del lector en `error` de la muestra: 231 = 146 + 85
-  y 219 = 154 + 65. El lector y el ejecutor coinciden en eventos leídos y registros saltados en
-  todos los casos que se leen, y ningún texto de error contiene rutas del usuario ni del
-  directorio temporal.
-- Los `ValueError` son casi todos «ningún registro EVTX legible (n fallidos)»; los `OSError`, el
-  fallo de deserialización de `evtx` al abrir. No hubo pánico de Rust que escapara del lector.
-- Tiempos EVTX: mediana de lectura más ejecución 9–14 ms, máximo 0,18 s; pico de memoria 63 MB.
+- **La decisión 45 cambia 605 de las 4000 mutaciones** (302 y 303): antes salían sin error y con 0
+  eventos, y ahora son «EVTX corrupto». El resto no cambia.
+- `runner.run` convierte `ValueError` y `OSError` del lector en `error` de la muestra: después del
+  arreglo, 533 = 448 + 85 y 522 = 457 + 65. El lector y el ejecutor coinciden en eventos leídos y
+  registros saltados en todos los casos que se leen, y ningún texto de error contiene rutas del
+  usuario ni del directorio temporal.
+- Los `ValueError` son «EVTX corrupto: …» o «ningún registro EVTX legible (n fallidos)»; los
+  `OSError`, el fallo de deserialización de `evtx` al abrir. No hubo pánico de Rust que escapara
+  del lector.
+- Tiempos EVTX: mediana de lectura más ejecución 9–14 ms, máximo 1,5 s (con el equipo cargado);
+  pico de memoria 64 MB.
 
 | Campaña | Semilla | Mutaciones | Cargada | Excluida con motivo | `ValueError` | Otra excepción | Aborto | Cuelgue / > 10 s |
 |---|---|---|---|---|---|---|---|---|
@@ -149,24 +153,28 @@ excluida con motivo; también se buscan cuelgues y consumos anómalos. El script
      no sufría el mismo fallo, porque se lee después de esa rama. El resultado de las reglas con
      `status` válido no cambia.
    - Prueba: `test_status_invalido_excluye_la_regla_y_sigue` (6 casos), que falla sin el arreglo.
-2. **Sin hallazgos en el lector EVTX.** Las 4000 mutaciones acaban bien o con un error declarado.
-   `tests/test_fuzz.py::test_evtx_corrupto_no_aborta` fija con bytes sintéticos
-   (vacío, solo la magia, sin chunk, chunk truncado o a ceros, recuento de chunks enorme, ruido)
-   que no se lanza otra excepción y que el ejecutor devuelve la muestra sin eventos. No añade una
-   protección nueva: es una guarda de regresión del comportamiento observado.
+2. **Error real, arreglado: un EVTX corrupto podía pasar por una muestra limpia.** Las 4000
+   mutaciones acaban bien o con un error declarado, pero la biblioteca lee en silencio como 0
+   registros un fichero sin chunk, con el chunk truncado o a ceros, o con un recuento de chunks
+   mayor que el real. La muestra salía con 0 eventos y sin `error`.
+   - Arreglo (decisión 45): si no sale ningún registro, `evtx_reader._corruption` mira el
+     recuento de la cabecera y todos los chunks presentes, y la muestra queda con «EVTX corrupto: <motivo>». Un EVTX
+     válido y vacío de verdad sigue sin error.
+   - Pruebas, con bytes sintéticos: `test_evtx_corrupto_sin_eventos_es_error` (9 casos, que
+     fallan sin el arreglo), `test_evtx_vacio_legitimo_no_es_error` (4) y
+     `test_evtx_ilegible_es_error` (5).
 3. **Sin documentar de la biblioteca.** No se observó ningún caso de `evtx` o pySigma que cuelgue o
    aborte el proceso; la cobertura limitada de abajo explica por qué esto no demuestra su ausencia.
 
 ### Límites
 
 - **«Sin error» no implica «sin pérdida».** El script no compara los eventos con los de la
-  muestra sin mutar. Además, 4 de los 7 casos sintéticos de `test_evtx_corrupto_no_aborta` se leen
-  **en silencio como 0 eventos**, con `error` vacío y `records_skipped = 0`: sin chunk, chunk
-  truncado o a ceros, y recuento de chunks falso. Una muestra corrupta así pasaría por una muestra
-  limpia sin detecciones. En el informe provisional no ocurre: las 278 muestras tienen al menos
-  un evento. Distinguir un EVTX vacío legítimo de uno corrupto cambia el comportamiento del lector
-  y es una decisión de diseño pendiente del mantenedor (ver «Dudas abiertas» en `decisiones.md`).
-
+  muestra sin mutar. Si se lee al menos un evento, los chunks que falten no se avisan (decisión 45
+  y «Dudas abiertas» en `decisiones.md`). No ocurre en las 278 muestras: todas tienen completos
+  y firmados los chunks que declaran.
+- **Corrupto que pasa por vacío.** Quedan dos casos sin ningún registro que no se distinguen de un
+  EVTX vacío (decisión 45): el espacio libre del chunk alterado justo a 512, y una cabecera que
+  declara 0 chunks con los chunks a ceros.
 - **Formato EVTX.** Los ficheros son de un solo chunk, con lo que no se ejercitan cadenas largas de
   chunks válidos, ni plantillas compartidas entre chunks, ni ficheros grandes. Las mutaciones son
   ciegas (no conocen el BinXML), así que la mayoría de las que tocan registros caen en datos que
