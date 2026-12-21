@@ -73,3 +73,111 @@ comodines).
 - **Más cobertura de la equivalencia de comodines:** comodines escapados (`\*`, `\?`, `\\`) y
   plegado Unicode (el signo Kelvin, que se pliega a `k`), en
   `test_comodines_con_escapes_y_unicode_equivalen`.
+
+## Fuzzing (tramo 11)
+
+Registro de la decisión 43. Objetivo: que ni un EVTX corrupto ni una regla mutada aborten la
+ejecución. Todo debe acabar como error de la muestra (`error` o `records_skipped`) o como regla
+excluida con motivo; también se buscan cuelgues y consumos anómalos. El script es
+`out/fuzz.py` (no se publica: `out/` está ignorado) y solo usa la biblioteca estándar.
+
+### Método
+
+- **Hijo vigilado.** Un proceso hijo, siempre uno solo, procesa las mutaciones en serie y escribe
+  una línea JSON por mutación. El padre detecta un aborto (el hijo muere) y un cuelgue (40 s sin
+  respuesta, tras lo cual lo mata), anota el índice culpable y relanza el hijo en la siguiente.
+  Con tres cuelgues interrumpiría la campaña. Cada lectura o carga se mide con `perf_counter`; se
+  registra la que pasa de 10 s. También se mide el pico del conjunto de trabajo.
+- **Semilla.** Cada mutación sale de `Random(f"{semilla}-{campaña}-{i}")`: se reproduce sin
+  guardar nada. Semillas usadas: 11 (EVTX y reglas) y 12 (solo EVTX), 2000 mutaciones cada una.
+- **EVTX.** Doce muestras de EVTX-ATTACK-SAMPLES, distintas en cada semilla (todas las de menos de 200 KB miden 68 KB: un
+  fichero con un chunk), una por carpeta de primer nivel mientras se pudo, copiadas a un
+  directorio temporal y leídas como bytes. Se aplican 1 a 3 mutaciones: bits al azar, ceros en la
+  cabecera del fichero, en la del chunk o en los registros, truncados, bloques duplicados o
+  sobrescritos, longitud de registro alterada (0, 1, valores enormes, ±k), `u32` extremos en las
+  cabeceras, chunk duplicado (con y sin tocar el recuento de la cabecera) y bytes aleatorios.
+  Cada fichero se lee con `EvtxEventReader().read` y con `runner.run` y el motor `pysigma-ast`
+  (cuatro reglas de `tests/fixtures/sigma/rules/windows`).
+- **Reglas.** Las cuatro reglas anteriores, con mutaciones de texto (borrar, duplicar, intercambiar
+  líneas, indentación, tabuladores, caracteres raros, comillas, separadores de documento,
+  truncados) y de estructura sobre el YAML cargado (valores raros de muchos tipos, claves
+  borradas, modificadores inexistentes o encadenados, condiciones rotas, listas de hasta 5000
+  valores, anidamiento de hasta 1200 niveles, campos con el tipo cambiado). Cada caso va en un
+  directorio con una regla vecina válida; se carga con `PySigmaEngine().load_rules` y se evalúa
+  con tres eventos (uno con campos nulos, listas y tipos inesperados). Se exige que la vecina
+  siga cargada.
+
+### Resultados
+
+| Campaña | Semilla | Mutaciones | Sin error | `records_skipped` > 0 | `ValueError` | `OSError` | Otra excepción | Aborto | Cuelgue / > 10 s |
+|---|---|---|---|---|---|---|---|---|---|
+| EVTX, `EvtxEventReader.read` | 11 | 2000 | 1425 | 344 | 146 | 85 | 0 | 0 | 0 |
+| EVTX, `runner.run` | 11 | 2000 | 1425 | 344 | 231 como `error` de la muestra | — | 0 | 0 | 0 |
+| EVTX, `EvtxEventReader.read` | 12 | 2000 | 1599 | 182 | 154 | 65 | 0 | 0 | 0 |
+| EVTX, `runner.run` | 12 | 2000 | 1599 | 182 | 219 como `error` de la muestra | — | 0 | 0 | 0 |
+
+- `runner.run` convierte `ValueError` y `OSError` del lector en `error` de la muestra: 231 = 146 + 85
+  y 219 = 154 + 65. El lector y el ejecutor coinciden en eventos leídos y registros saltados en
+  todos los casos que se leen, y ningún texto de error contiene rutas del usuario ni del
+  directorio temporal.
+- Los `ValueError` son casi todos «ningún registro EVTX legible (n fallidos)»; los `OSError`, el
+  fallo de deserialización de `evtx` al abrir. No hubo pánico de Rust que escapara del lector.
+- Tiempos EVTX: mediana de lectura más ejecución 9–14 ms, máximo 0,18 s; pico de memoria 63 MB.
+
+| Campaña | Semilla | Mutaciones | Cargada | Excluida con motivo | `ValueError` | Otra excepción | Aborto | Cuelgue / > 10 s |
+|---|---|---|---|---|---|---|---|---|
+| Reglas, antes del arreglo | 11 | 2000 | 463 | 1497 | 0 | **40** | 0 | 0 |
+| Reglas, después del arreglo | 11 | 2000 | 463 | 1537 | 0 | 0 | 0 | 0 |
+
+- Motivos de exclusión tras el arreglo: `error_parseo` 1428, `no_soportado` 36, `keywords` 27,
+  `producto_no_windows` 18, `logsource_sin_mapeo` 13, `correlacion_agregacion` 9, `sin_id` 6.
+- La regla vecina válida se cargó siempre. Mediana de carga más evaluación 45 ms, máximo 3,0 s,
+  pico de memoria 93 MB. Ninguna regla pasó de 10 s.
+- No hubo ningún `ValueError` de uso en esta campaña: `load_rules` no lo lanza para YAML mutado.
+
+### Hallazgos
+
+1. **Error real, arreglado: un `status` inválido abortaba la carga de todo el directorio.**
+   - Síntoma: `AttributeError: 'str' object has no attribute 'name'` (o `int`, `list`, `dict`,
+     `date`…) fuera de `load_rules`: 40 de 2000 mutaciones (2 %). Una sola regla con
+     `status: bogus` impedía cargar las demás y rompía la ejecución.
+   - Causa: con `collect_errors=True`, pySigma deja el valor en bruto en `rule.status` y el error
+     en `rule.errors`; `_load_rule` hacía `rule.status.name` antes de mirar `rule.errors`.
+   - Caso mínimo: una regla con `status: bogus` (también `5`, `[a]`, `{a: 1}`, `''`, una fecha).
+   - Arreglo mínimo en `pysigma_engine.py`: `isinstance(rule.status, SigmaStatus)`. La regla pasa
+     entonces por la rama de `rule.errors` y queda excluida con `error_parseo`. Un `level` inválido
+     no sufría el mismo fallo, porque se lee después de esa rama. El resultado de las reglas con
+     `status` válido no cambia.
+   - Prueba: `test_status_invalido_excluye_la_regla_y_sigue` (6 casos), que falla sin el arreglo.
+2. **Sin hallazgos en el lector EVTX.** Las 4000 mutaciones acaban bien o con un error declarado.
+   `tests/test_fuzz.py::test_evtx_corrupto_no_aborta` fija con bytes sintéticos
+   (vacío, solo la magia, sin chunk, chunk truncado o a ceros, recuento de chunks enorme, ruido)
+   que no se lanza otra excepción y que el ejecutor devuelve la muestra sin eventos. No añade una
+   protección nueva: es una guarda de regresión del comportamiento observado.
+3. **Sin documentar de la biblioteca.** No se observó ningún caso de `evtx` o pySigma que cuelgue o
+   aborte el proceso; la cobertura limitada de abajo explica por qué esto no demuestra su ausencia.
+
+### Límites
+
+- **«Sin error» no implica «sin pérdida».** El script no compara los eventos con los de la
+  muestra sin mutar. Además, 4 de los 7 casos sintéticos de `test_evtx_corrupto_no_aborta` se leen
+  **en silencio como 0 eventos**, con `error` vacío y `records_skipped = 0`: sin chunk, chunk
+  truncado o a ceros, y recuento de chunks falso. Una muestra corrupta así pasaría por una muestra
+  limpia sin detecciones. En el informe provisional no ocurre: las 278 muestras tienen al menos
+  un evento. Distinguir un EVTX vacío legítimo de uno corrupto cambia el comportamiento del lector
+  y es una decisión de diseño pendiente del mantenedor (ver «Dudas abiertas» en `decisiones.md`).
+
+- **Formato EVTX.** Los ficheros son de un solo chunk, con lo que no se ejercitan cadenas largas de
+  chunks válidos, ni plantillas compartidas entre chunks, ni ficheros grandes. Las mutaciones son
+  ciegas (no conocen el BinXML), así que la mayoría de las que tocan registros caen en datos que
+  el parser descarta pronto. Los checksums de la cabecera y del chunk no se recalculan, de modo
+  que una parte de los casos se rechaza por eso antes de llegar al análisis profundo.
+- **Semillas.** Dos semillas EVTX y una de reglas, 2000 mutaciones cada una; no es exhaustivo y
+  otras semillas podrían encontrar más. Ninguna se ha repetido en otra máquina.
+- **Reglas.** Solo se mutan cuatro reglas escritas a mano. La campaña no cubre las reglas reales de
+  SigmaHQ ni la evaluación contra muestras reales, y la evaluación usa solo tres eventos. Las
+  regex catastróficas (punto 9) y `fieldref` con listas (punto 10) no se buscan aquí: están ya
+  documentadas y siguen pendientes de las propuestas 1 a 3, que no se aplican.
+- **No se prueba** el cuelgue real: no apareció ninguno, así que el vigilante de 40 s y el
+  reinicio tras un aborto están implementados pero no se han activado. Tampoco se prueba la CLI de
+  extremo a extremo con estas entradas ni el uso de memoria de Rust más allá del pico del proceso.

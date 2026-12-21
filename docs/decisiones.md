@@ -425,6 +425,26 @@ revisión Opus.**
     - Un error real se arregla con una prueba que falle primero.
     - Sin cambios de esquema ni de cifras.
 
+43. **Tramo 11: fuzzing de entradas con la biblioteca estándar.** Lo decide el orquestador.
+    - **Lectura de EVTX corruptos:**
+      - se toma una docena de muestras de EVTX-ATTACK-SAMPLES, solo como datos y copiadas a un
+        directorio temporal;
+      - se les aplican mutaciones de bytes con semilla fija: invertir bits, truncar, duplicar
+        bloques y poner ceros en la cabecera, en los chunks y en los registros;
+      - se leen con `EvtxReader` y con el runner, cada lectura con su tiempo.
+    - **Reglas mutadas:** reglas YAML de `tests/fixtures/sigma/rules` mutadas a nivel de texto y
+      de estructura, que se cargan con `PySigmaEngine`.
+    - **Qué se busca:** la ejecución nunca aborta, y todo termina como error de muestra
+      (`error`/`records_skipped`) o como regla excluida con motivo. También se buscan cuelgues y
+      consumos anómalos.
+    - **Qué no se hace:**
+      - los ficheros del conjunto de muestras (GPL-3.0) no entran en el repo (MIT). Las pruebas de
+        regresión usan bytes sintéticos mínimos;
+      - un cuelgue no se arregla con un timeout por muestra en otro proceso, porque esa
+        propuesta sigue pendiente del mantenedor. Se documenta y se avisa.
+    - **Resultados:** van en `docs/robustez.md`, en una sección nueva. Un error real se arregla
+      con una prueba que falle primero.
+
 ## Dudas abiertas
 
 - El autor de los commits locales lleva un correo personal: hay que decidir antes del primer push
@@ -433,4 +453,8 @@ revisión Opus.**
   generación de reglas Sigma con LLM); en PyPI está libre. Lo decide el mantenedor.
 - Firma del borrador del sidecar de técnicas por el mantenedor.
 - Cotejar `rules_commit` con `version.txt` (decisión 35).
+- EVTX corruptos que se leen en silencio como 0 eventos (tramo 11, `docs/robustez.md`). Hay que
+  decidir si el lector debe declarar `error` cuando el fichero no da ningún registro y la cabecera
+  promete chunks (o siempre que salgan 0 eventos). En el informe provisional no cambia nada: las
+  278 muestras tienen al menos un evento.
 - Fijar por SHA `actions/checkout` y `astral-sh/setup-uv` en `.github/workflows/ci.yml` (requiere red).

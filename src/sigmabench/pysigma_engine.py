@@ -46,7 +46,7 @@ from sigma.pipelines.windows.windows import (
     windows_logsource_pipeline,
 )
 from sigma.processing.pipeline import ProcessingPipeline
-from sigma.rule import SigmaRule
+from sigma.rule import SigmaRule, SigmaStatus
 
 from sigmabench.labeling import labels_from_sigma_tags
 from sigmabench.models import Event, ExcludedRule, RuleInfo, VariantFailure, clean_author
@@ -282,7 +282,9 @@ class PySigmaEngine:
         if product and product != "windows":
             self._exclude(label, rel, PRODUCTO_NO_WINDOWS, f"producto {product}", author)
             return
-        status = rule.status.name.lower() if rule.status is not None else None
+        # Un `status` fuera de la lista deja el valor en bruto (str, int...) y el error en
+        # `rule.errors`: sin esta guarda, `.name` abortaba la carga de todo el directorio.
+        status = rule.status.name.lower() if isinstance(rule.status, SigmaStatus) else None
         if status in ("deprecated", "unsupported"):
             self._exclude(label, rel, f"status_{status}", "", author)
             return

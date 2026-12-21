@@ -56,3 +56,5 @@ First version.
   middle of a value no longer use `re.IGNORECASE` (which matched e.g. `ı` with `I`).
 - Rule regexes that RE2 accepts but Python's `re` cannot compile (`OverflowError`,
   `RecursionError`) are excluded as `regex_invalido` instead of `error_pipeline`.
+- A rule with an invalid `status` is excluded as `error_parseo` instead of aborting the load of
+  the whole rules directory (found by fuzzing, `docs/robustez.md`).
