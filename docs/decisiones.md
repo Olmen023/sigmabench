@@ -332,6 +332,56 @@ revisión Opus.**
   que falla antes) y que los informes no cambian; terminar o recortar `test_propiedades.py`;
   hacer la ronda 5 sobre `toy.py`; pasar ruff, mypy y pytest; revisión Opus y commit definitivo.
 
+**Retomado el 2026-12-21 (13:48–14:30, un solo subagente):**
+- **`clean_author`: error real confirmado.** En la versión de `cccb0ae`,
+  `x@<persona@ejemplo.org>ejemplo.org` daba `x@ejemplo.org`, es decir, dejaba un correo en el
+  informe. Hay dos casos nuevos en `tests/test_integracion.py` que fallan con la versión
+  anterior y pasan con la nueva.
+- **`toy.py`: de los dos cambios que había, uno era un error real y el otro un mutante.**
+  - El error real: JSONL separado con `splitlines`, que corta en U+2028, U+2029 y U+0085 dentro
+    de cadenas JSON válidas. Se arregla separando solo por `\n` y lo cubre
+    `test_jsonl_separa_solo_por_salto_de_linea`.
+  - El mutante: `_opt_str`. Una prueba de la ronda 5 lo mata y queda revertido.
+- **Los informes no cambian:** `docs/informe-ejemplo.*` y el JSON provisional, regenerados con
+  los dos arreglos, salen idénticos byte a byte.
+- **`tests/test_propiedades.py`** ya pasa ruff, mypy y pytest. Ninguna propiedad tarda más de
+  1,2 s.
+- **Ronda 5 sin terminar:** 34 mutantes en `toy.py`. En la primera etapa murieron 12 y la
+  segunda solo comprobó 5. Faltan por comprobar K19 a K47 frente a las pruebas nuevas de
+  `test_toy.py`, y K18 («author sin pasar a texto») sigue vivo. Los datos están en
+  `out/mutantes7-*.json` y `out/mutar7*.log`, que no se publican. `docs/mutaciones.md` todavía
+  no tiene la ronda 5.
+- **Banco y guía (c y d): la revisión Opus encontró un error y varios medios, ya aplicados.**
+  - El error: las reglas de juguete cortaban en `Image|endswith` y no llegaban a recorrer nunca
+    el campo largo.
+  - Los medios:
+    - el veredicto «lineal» salía de la media de los exponentes;
+    - el resultado de `run` no se comprobaba, de modo que se podía cronometrar el camino de
+      error;
+    - la ejecución completa de la primera tabla se hizo con la máquina cargada.
+  - Lo aplicado:
+    - `CommandLine|contains` primero;
+    - `checked_run` fuera del cronómetro;
+    - el veredicto por el último escalón;
+    - la serie F, con la longitud del campo creciente;
+    - la tabla, rehecha en reposo (419 s);
+    - los menores de redacción en `rendimiento.md` y `reproducir.md`, este último con
+      `uv sync --frozen --python 3.13.5`.
+  - Segunda revisión Opus de estos arreglos y de los dos de `src/`: sin errores. Dio dos
+    hallazgos, ya aplicados:
+    - la serie C no hacía la pasada `checked_run`;
+    - un `ImportError` de una versión incompatible de pySigma se tomaba como dependencia
+      ausente.
+- **Al parar (14:25):**
+  - commit WIP;
+  - todas las comprobaciones en verde (499 pruebas, mypy y ruff);
+  - informes idénticos byte a byte.
+- **Lo que falta para cerrar el tramo 9:**
+  - terminar la ronda 5 (K18 a K47) y escribirla en `docs/mutaciones.md`;
+  - una revisión Opus propia de `tests/test_propiedades.py` y de las pruebas de la ronda 5 en
+    `tests/test_toy.py`, que todavía no las ha revisado nadie;
+  - después, el commit definitivo.
+
 ## Dudas abiertas
 
 - El autor de los commits locales lleva un correo personal: hay que decidir antes del primer push

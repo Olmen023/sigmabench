@@ -122,7 +122,7 @@ class JsonEventReader:
         text = path.read_text(encoding="utf-8")
         try:
             if path.suffix.lower() == ".jsonl":
-                items: list[Any] = [json.loads(line) for line in text.splitlines() if line.strip()]
+                items: list[Any] = [json.loads(line) for line in text.split("\n") if line.strip()]
             else:
                 loaded = json.loads(text)
                 if not isinstance(loaded, list):

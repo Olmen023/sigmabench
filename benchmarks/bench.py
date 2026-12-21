@@ -1,8 +1,8 @@
 """Banco de rendimiento de sigmabench con datos sintéticos (decisión 41, apartado c).
 
 Solo biblioteca estándar más el propio paquete. Genera en un directorio temporal reglas y eventos
-sintéticos, mide con `time.perf_counter` (mejor de 3 repeticiones) y comprueba que el tiempo crece
-más o menos de forma lineal con el tamaño. No usa EVTX (no hay escritor) ni datos reales y no
+sintéticos, mide con `time.perf_counter` (mejor de 3 repeticiones) e imprime cómo crece el tiempo
+con el tamaño (no falla si deja de ser lineal). No usa EVTX (no hay escritor) ni datos reales y no
 forma parte de la CI.
 
     uv run --frozen --no-sync python benchmarks/bench.py [--quick]
@@ -29,7 +29,7 @@ from typing import Any
 
 from sigmabench.cli import main as cli_main
 from sigmabench.interfaces import RuleEngine
-from sigmabench.models import Sample
+from sigmabench.models import RuleInfo, Sample
 from sigmabench.runner import run
 from sigmabench.toy import JsonEventReader, ToyRuleEngine
 
@@ -66,7 +66,11 @@ def best_of(fn: Callable[[], object], repeats: int = REPEATS) -> float:
 
 
 def write_toy_rules(directory: Path, count: int) -> None:
-    """`count` reglas de juguete (un fichero cada una) que casi nunca disparan."""
+    """`count` reglas de juguete (un fichero cada una) que nunca disparan.
+
+    `CommandLine|contains` va primero: el motor de juguete evalúa en orden y corta en el primer
+    fallo, así que cada regla recorre siempre el campo largo.
+    """
     directory.mkdir(parents=True, exist_ok=True)
     for i in range(count):
         rule = {
@@ -74,9 +78,9 @@ def write_toy_rules(directory: Path, count: int) -> None:
             "title": f"Regla sintetica {i}",
             "tags": ["attack.execution", "attack.t1059"],
             "detection": {
+                "CommandLine|contains": f"argumento-{i}-raro",
                 "EventID": 1,
                 "Image|endswith": f"\\herramienta{i}.exe",
-                "CommandLine|contains": f"argumento-{i}-raro",
             },
         }
         (directory / f"r{i}.json").write_text(json.dumps(rule), encoding="utf-8")
@@ -137,8 +141,24 @@ def write_samples(directory: Path, events: Sequence[dict[str, Any]], files: int)
 # --- medidas -----------------------------------------------------------------------------
 
 
-def time_run(engine: RuleEngine, rules_dir: Path, samples: list[Sample]) -> float:
+def checked_run(
+    engine: RuleEngine, rules: Sequence[RuleInfo], samples: Sequence[Sample], events: int
+) -> None:
+    """Una pasada fuera del cronómetro: sin errores por muestra y con todos los eventos leídos.
+
+    `run` convierte un fichero ilegible en `error` sin abortar; sin esta comprobación el banco
+    cronometraría en silencio el camino de error.
+    """
+    result = run(engine, JsonEventReader(), rules, samples)
+    errors = [s.error for s in result.samples if s.error]
+    read = sum(s.event_count for s in result.samples)
+    if errors or read != events:
+        raise RuntimeError(f"datos sintéticos rechazados: {read}/{events} eventos, {errors[:1]}")
+
+
+def time_run(engine: RuleEngine, rules_dir: Path, samples: list[Sample], events: int) -> float:
     rules = engine.load_rules(rules_dir)
+    checked_run(engine, rules, samples, events)
     reader = JsonEventReader()
     return best_of(lambda: run(engine, reader, rules, samples))
 
@@ -151,12 +171,18 @@ def time_cli(rules_dir: Path, samples_dir: Path, out: Path) -> float:
             code = cli_main(argv)
         if code != 0:
             raise RuntimeError(f"la CLI salió con código {code}")
+        if not (out / "report.json").is_file():
+            raise RuntimeError("la CLI no escribió report.json")
 
     return best_of(once)
 
 
 def check_linear(rows: list[Row]) -> list[str]:
-    """Razón entre escalones consecutivos y exponente medio t ~ n^k."""
+    """Razón entre escalones consecutivos y exponente t ~ n^k de cada uno.
+
+    El veredicto usa el último escalón: los pequeños están dominados por costes fijos y su media
+    taparía un final superlineal.
+    """
     lines: list[str] = []
     exps: list[float] = []
     for a, b in zip(rows, rows[1:], strict=False):
@@ -170,9 +196,9 @@ def check_linear(rows: list[Row]) -> list[str]:
             f"exponente {k:.2f}"
         )
     if exps:
-        mean = sum(exps) / len(exps)
-        verdict = "aprox. lineal" if mean <= 1.3 else "SUPERLINEAL"
-        lines.append(f"    exponente medio {mean:.2f}: {verdict}")
+        last = exps[-1]
+        verdict = "aprox. lineal o mejor" if last <= 1.3 else "SUPERLINEAL"
+        lines.append(f"    exponente del último escalón {last:.2f}: {verdict}")
     return lines
 
 
@@ -196,7 +222,8 @@ def series_rules(tmp: Path, sizes: Sequence[int], events: int) -> list[Row]:
     for n in sizes:
         rules_dir = tmp / f"rules_{n}"
         write_toy_rules(rules_dir, n)
-        rows.append(Row("reglas", n, events, time_run(ToyRuleEngine(), rules_dir, samples), n))
+        ev = events
+        rows.append(Row("reglas", n, events, time_run(ToyRuleEngine(), rules_dir, samples, ev), n))
     return rows
 
 
@@ -207,7 +234,8 @@ def series_events(tmp: Path, sizes: Sequence[int], rules: int) -> list[Row]:
     rows: list[Row] = []
     for n in sizes:
         samples = write_samples(tmp / f"ev_{n}", make_events(rng, n), 4)
-        rows.append(Row("eventos", rules, n, time_run(ToyRuleEngine(), rules_dir, samples), n))
+        ev = n
+        rows.append(Row("eventos", rules, n, time_run(ToyRuleEngine(), rules_dir, samples, ev), n))
     return rows
 
 
@@ -218,7 +246,9 @@ def series_cli(tmp: Path, sizes: Sequence[int], rules: int) -> list[Row]:
     rows: list[Row] = []
     for n in sizes:
         samples_dir = tmp / f"cli_{n}"
-        write_samples(samples_dir, make_events(rng, n), 4)
+        samples = write_samples(samples_dir, make_events(rng, n), 4)
+        engine = ToyRuleEngine()
+        checked_run(engine, engine.load_rules(rules_dir), samples, n)
         rows.append(Row("cli", rules, n, time_cli(rules_dir, samples_dir, tmp / f"out_{n}"), n))
     return rows
 
@@ -231,7 +261,22 @@ def series_long(tmp: Path, sizes: Sequence[int], rules: int) -> list[Row]:
     for n in sizes:
         events = make_events(rng, n, cmdline_len=LONG_CMDLINE)
         samples = write_samples(tmp / f"long_{n}", events, 4)
-        rows.append(Row("largos", rules, n, time_run(ToyRuleEngine(), rules_dir, samples), n))
+        ev = n
+        rows.append(Row("largos", rules, n, time_run(ToyRuleEngine(), rules_dir, samples, ev), n))
+    return rows
+
+
+def series_field_len(tmp: Path, lengths: Sequence[int], rules: int, events: int) -> list[Row]:
+    """Longitud de `CommandLine` creciente con eventos fijos (tamaño = KB por campo)."""
+    rng = random.Random(SEED)
+    rules_dir = tmp / "rules_f"
+    write_toy_rules(rules_dir, rules)
+    rows: list[Row] = []
+    for kb in lengths:
+        evs = make_events(rng, events, cmdline_len=kb * 1024)
+        samples = write_samples(tmp / f"len_{kb}", evs, 4)
+        seconds = time_run(ToyRuleEngine(), rules_dir, samples, events)
+        rows.append(Row("longitud", rules, events, seconds, kb))
     return rows
 
 
@@ -239,6 +284,8 @@ def series_pysigma(tmp: Path, sizes: Sequence[int]) -> list[Row]:
     try:
         from sigmabench.pysigma_engine import PySigmaEngine
     except ImportError as exc:
+        if not isinstance(exc, ModuleNotFoundError) or (exc.name or "").startswith("sigmabench"):
+            raise  # versión incompatible o rotura del propio paquete, no una dependencia ausente
         print(f"\nSerie pysigma-ast omitida: falta {exc.name}")
         return []
     rng = random.Random(SEED)
@@ -247,6 +294,7 @@ def series_pysigma(tmp: Path, sizes: Sequence[int]) -> list[Row]:
     rows: list[Row] = []
     for n in sizes:
         samples = write_samples(tmp / f"sig_{n}", sysmon_events(rng, n), 4)
+        checked_run(engine, infos, samples, n)
         reader = JsonEventReader()
         seconds = best_of(partial(run, engine, reader, infos, samples))
         rows.append(Row("pysigma", len(infos), n, seconds, n))
@@ -270,12 +318,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             c_sizes, c_rules = [1000, 5000], 10
             l_sizes, l_rules = [100, 300, 1000], 10
             s_sizes = [1000, 3000, 10_000]
+            f_lengths, f_rules, f_events = [1, 10, 100], 10, 100
         else:
             r_sizes, r_events = [1, 10, 100, 1000, 10_000], 200
             e_sizes, e_rules = [1000, 10_000, 100_000], 20
             c_sizes, c_rules = [1000, 10_000, 100_000], 10
             l_sizes, l_rules = [100, 300, 1000, 3000], 20
             s_sizes = [1000, 10_000, 100_000]
+            f_lengths, f_rules, f_events = [1, 10, 100], 20, 300
         print_series(
             f"A. Motor de juguete: reglas crecientes, {r_events} eventos (runner)",
             series_rules(tmp, r_sizes, r_events),
@@ -297,6 +347,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"{l_rules} reglas",
             series_long(tmp, l_sizes, l_rules),
             "(tamaño = eventos)",
+        )
+        print_series(
+            f"F. Longitud de CommandLine creciente: {f_events} eventos, {f_rules} reglas",
+            series_field_len(tmp, f_lengths, f_rules, f_events),
+            "(tamaño = KB por campo)",
         )
         print_series(
             "E. pysigma-ast sobre tests/fixtures/sigma/rules: eventos JSON crecientes",

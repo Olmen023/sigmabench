@@ -11,11 +11,12 @@ referencia, sin contar las descargas.
 
 ## 1. Requisitos
 
-- Python 3.13.
+- Python 3.13 (el informe publicado se generó con 3.13.5).
 - [uv](https://docs.astral.sh/uv/) 0.11.6.
 - Git.
-- Desde la raíz del repositorio de sigmabench: `uv sync --frozen`. Instala exactamente las
-  versiones de `uv.lock`; sin `--frozen` uv podría resolver versiones distintas.
+- Desde la raíz del repositorio de sigmabench: `uv sync --frozen --python 3.13.5`. `--frozen`
+  instala las versiones de `uv.lock` sin volver a resolverlas, y `--python` fija el intérprete
+  (con `requires-python >=3.13` uv podría elegir otro 3.13.x o un 3.14).
 
 ## 2. Reglas: SigmaHQ, release r2026-07-01
 
