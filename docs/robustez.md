@@ -187,5 +187,40 @@ excluida con motivo; también se buscan cuelgues y consumos anómalos. El script
   regex catastróficas (punto 9) y `fieldref` con listas (punto 10) no se buscan aquí: están ya
   documentadas y siguen pendientes de las propuestas 1 a 3, que no se aplican.
 - **No se prueba** el cuelgue real: no apareció ninguno, así que el vigilante de 40 s y el
-  reinicio tras un aborto están implementados pero no se han activado. Tampoco se prueba la CLI de
-  extremo a extremo con estas entradas ni el uso de memoria de Rust más allá del pico del proceso.
+  reinicio tras un aborto están implementados pero no se han activado. La CLI de extremo a
+  extremo se cubre en la sección siguiente. Tampoco se mide el uso de memoria de Rust más allá del
+  pico del proceso.
+
+## Fuzzing de la CLI (tramo 14)
+
+`out/fuzz_cli.py` (no publicado) llama a `main()` en el mismo proceso con entradas mutadas de seis
+familias: fichero de etiquetas, `--inputs-meta`, reglas del motor de juguete, muestras JSON, estado
+de `--out` y opciones (semilla 13). Se exige código 0, o código 2 con `error: …` o el uso de
+argparse, sin traza, sin rutas absolutas en los errores propios y sin dejar a medias ni pisar un
+informe existente.
+
+| Campaña | Casos | Trazas | Informes a medias |
+|---|---|---|---|
+| Antes de los arreglos | 600 | **17** | **18** |
+| Después | 1200 | 0 | 0 |
+
+Errores reales, arreglados con una prueba en `tests/test_fuzz_cli.py`:
+
+1. Si `report.md` no se podía escribir (por ejemplo, porque era un directorio) o un texto no se podía
+   codificar en UTF-8 (`\ud800` en un título), quedaba un informe a medias o truncado que pisaba el
+   anterior. Ahora se codifica todo antes, se escribe en temporales y se renombra.
+2. `status` del fichero de etiquetas que no es texto (`[]`, `{}`): traza.
+3. `dataset.commit` con un salto de línea final: se aceptaba y llegaba al informe.
+4. Reglas de juguete no UTF-8, con `tags` que no son una lista de textos o sin `id`: traza o error sin
+   nombre de fichero.
+5. Fichero de etiquetas o `--inputs-meta` no UTF-8, con BOM o con JSON roto: el error no decía qué
+   fichero era.
+6. `--inputs-meta` con una clave repetida: ganaba la última en silencio. Se rechaza, como ya hacía
+   el fichero de etiquetas.
+
+Límites: una sola semilla y solo en Windows; los dos renombrados finales no son atómicos entre sí
+(en Windows, un `report.md` abierto en otro programa impide sustituirlo y queda junto a un
+`report.json` nuevo, con salida 2); si el destino es un enlace, se sustituye el enlace; una
+interrupción brusca puede dejar un `.report.*.tmp`; argparse repite los argumentos que recibe y el
+mensaje de éxito repite `--out`, así que una ruta personal escrita ahí sale por pantalla, no en el
+informe; con `--format md` se conserva el `report.json` de una ejecución anterior.

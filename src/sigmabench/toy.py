@@ -78,13 +78,18 @@ class ToyRuleEngine:
         for p in sorted(root.rglob("*.json"), key=lambda q: q.relative_to(root).as_posix()):
             try:
                 data = json.loads(p.read_text(encoding="utf-8"))
-            except json.JSONDecodeError as exc:
+            except ValueError as exc:  # también UTF-8 no válido
                 raise ValueError(f"{p.name}: JSON no válido ({exc})") from exc
             except RecursionError:  # decisión 39
                 raise ValueError(f"{p.name}: JSON demasiado anidado") from None
             if not isinstance(data, dict) or not isinstance(data.get("detection"), dict):
                 raise ValueError(f"{p.name}: se esperaba un objeto con 'detection' como objeto")
-            techniques, tactics = labels_from_sigma_tags(data.get("tags", []))
+            if "id" not in data:
+                raise ValueError(f"{p.name}: falta 'id'")
+            tags = data.get("tags", [])
+            if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
+                raise ValueError(f"{p.name}: 'tags' debe ser una lista de textos")
+            techniques, tactics = labels_from_sigma_tags(tags)
             author, email_omitted = clean_author(_opt_str(data.get("author")))
             info = RuleInfo(
                 rule_id=str(data["id"]),

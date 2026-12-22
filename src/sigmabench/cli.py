@@ -8,6 +8,7 @@ import json
 import platform
 import re
 import sys
+import uuid
 from collections.abc import Callable, Sequence
 from importlib import metadata
 from pathlib import Path
@@ -20,7 +21,13 @@ from sigmabench.interfaces import (
     ReportsVariantFailures,
     RuleEngine,
 )
-from sigmabench.labeling import Sidecar, discover_samples, load_sidecar, missing_from_sidecar
+from sigmabench.labeling import (
+    Sidecar,
+    discover_samples,
+    load_sidecar,
+    missing_from_sidecar,
+    no_duplicates,
+)
 from sigmabench.metrics import compute
 from sigmabench.models import Sample
 from sigmabench.report import (
@@ -159,8 +166,10 @@ def _describe_error(exc: Exception) -> str:
     """Texto de error sin rutas absolutas (solo el nombre del fichero, si lo hay)."""
     if isinstance(exc, OSError):
         text = f"{type(exc).__name__}: {exc.strerror or exc}"
-        if exc.filename:
-            text += f": {Path(str(exc.filename)).name}"
+        # Al renombrar hay dos rutas: interesa el destino, no el temporal.
+        filename = exc.filename2 or exc.filename
+        if filename:
+            text += f": {Path(str(filename)).name}"
         return text
     return f"{type(exc).__name__}: {exc}"
 
@@ -185,9 +194,11 @@ def load_inputs_meta(path: Path) -> dict[str, str]:
     """
     name = path.name
     try:
-        data: Any = json.loads(path.read_text(encoding="utf-8"))
+        data: Any = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=no_duplicates)
     except RecursionError:  # decisión 39: entrada no válida (salida 2), no un fallo interno
         raise ValueError(f"{name}: JSON demasiado anidado") from None
+    except ValueError as exc:  # UTF-8 o JSON no válidos: el mensaje debe decir qué fichero
+        raise ValueError(f"{name}: {exc}") from None
     if not isinstance(data, dict):
         raise ValueError(f"{name}: se esperaba un objeto JSON")
     unknown = sorted(set(data) - set(INPUTS_META_FORMATS))
@@ -226,6 +237,35 @@ def package_versions(engine: str, reader: str) -> dict[str, str]:
 
 def _progress(n: int, total: int, sample: Sample) -> None:
     print(f"[{n}/{total}] {sample.rel_path}", file=sys.stderr, flush=True)
+
+
+def _write_reports(out: Path, reports: dict[str, str]) -> None:
+    """Escribe los informes pedidos sin dejarlos a medias.
+
+    Se codifican y se escriben en temporales antes de sustituir ninguno. Solo un fallo del sistema
+    entre los dos renombrados finales puede dejar uno nuevo y otro anterior.
+    """
+    try:
+        data = {name: text.encode("utf-8") for name, text in reports.items()}
+    except UnicodeEncodeError:
+        raise ValueError(
+            "el informe no se puede codificar en UTF-8 (hay un sustituto suelto, p. ej. "
+            "\\ud800, en una regla o en un nombre de fichero)"
+        ) from None
+    out.mkdir(parents=True, exist_ok=True)
+    for name in data:
+        if (out / name).is_dir():
+            raise OSError(f"el destino es un directorio: {name}")
+    run_id = uuid.uuid4().hex  # nombre único: nunca pisa ni borra un fichero ajeno
+    temps = {name: out / f".{name}.{run_id}.tmp" for name in data}
+    try:
+        for name, content in data.items():
+            temps[name].write_bytes(content)
+        for name, tmp in temps.items():
+            tmp.replace(out / name)
+    finally:
+        for tmp in temps.values():
+            tmp.unlink(missing_ok=True)
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
@@ -268,11 +308,12 @@ def _cmd_run(args: argparse.Namespace) -> int:
     )
     text_json, text_md = to_json(report), to_markdown(report)
     if args.out:
-        args.out.mkdir(parents=True, exist_ok=True)
+        reports = {}
         if args.format in ("json", "both"):
-            (args.out / "report.json").write_text(text_json, encoding="utf-8", newline="\n")
+            reports["report.json"] = text_json
         if args.format in ("md", "both"):
-            (args.out / "report.md").write_text(text_md, encoding="utf-8", newline="\n")
+            reports["report.md"] = text_md
+        _write_reports(args.out, reports)
         print(f"informe escrito en {args.out}")
     else:
         sys.stdout.write(text_md if args.format == "md" else text_json)

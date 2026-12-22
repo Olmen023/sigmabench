@@ -434,7 +434,7 @@ def test_node_key_de_and_y_de_or_se_distinguen_y_no_dependen_del_orden() -> None
 # --- toy ----------------------------------------------------------------------------------------
 
 
-def test_regla_toy_con_utf8_invalido_se_propaga_como_error_de_valor(tmp_path: Path) -> None:
+def test_regla_toy_con_utf8_invalido_nombra_el_fichero(tmp_path: Path) -> None:
     (tmp_path / "r.json").write_bytes(b'{"id": "\xff"}')
-    with pytest.raises(UnicodeDecodeError):
+    with pytest.raises(ValueError, match=r"^r\.json: JSON no válido"):
         ToyRuleEngine().load_rules(tmp_path)

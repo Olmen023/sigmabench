@@ -16,7 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -105,7 +105,7 @@ def labels_from_path(rel_path: str) -> tuple[frozenset[str], frozenset[str]]:
 
 SIDECAR_FORMAT = "sigmabench-labels/1"
 SIDECAR_STATUSES: frozenset[str] = frozenset({"draft", "frozen"})
-_COMMIT = re.compile(r"^[0-9a-fA-F]{40}$")
+_COMMIT = re.compile(r"[0-9a-fA-F]{40}")
 
 
 @dataclass(frozen=True)
@@ -123,16 +123,14 @@ class Sidecar:
     digest_sha256: str
 
 
-def _no_duplicates(name: str) -> Callable[[list[tuple[str, Any]]], dict[str, Any]]:
-    def hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-        out: dict[str, Any] = {}
-        for key, value in pairs:
-            if key in out:
-                raise ValueError(f"{name}: clave duplicada {key!r}")
-            out[key] = value
-        return out
-
-    return hook
+def no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """`object_pairs_hook` que rechaza claves repetidas (por defecto gana la última)."""
+    out: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in out:
+            raise ValueError(f"clave duplicada {key!r}")
+        out[key] = value
+    return out
 
 
 def load_sidecar(path: Path) -> Sidecar:
@@ -149,21 +147,23 @@ def load_sidecar(path: Path) -> Sidecar:
     raw_bytes = path.read_bytes()
     name = path.name
     try:
-        data = json.loads(raw_bytes.decode("utf-8"), object_pairs_hook=_no_duplicates(name))
+        data = json.loads(raw_bytes.decode("utf-8"), object_pairs_hook=no_duplicates)
     except RecursionError:  # decisión 39: entrada no válida (salida 2), no un fallo interno
         raise ValueError(f"{name}: JSON demasiado anidado") from None
+    except ValueError as exc:  # UTF-8 o JSON no válidos: el mensaje debe decir qué fichero
+        raise ValueError(f"{name}: {exc}") from None
     if not isinstance(data, dict):
         raise ValueError(f"{name}: se esperaba un objeto JSON")
     if data.get("format") != SIDECAR_FORMAT:
         raise ValueError(f"{name}: formato desconocido {data.get('format')!r}")
     status = data.get("status")
-    if status not in SIDECAR_STATUSES:
+    if not isinstance(status, str) or status not in SIDECAR_STATUSES:
         raise ValueError(f"{name}: estado desconocido {status!r} (draft o frozen)")
     dataset = data.get("dataset")
     if not isinstance(dataset, dict) or not isinstance(dataset.get("name"), str):
         raise ValueError(f"{name}: 'dataset' debe ser un objeto con 'name' y 'commit'")
     commit = dataset.get("commit")
-    if not isinstance(commit, str) or not _COMMIT.match(commit):
+    if not isinstance(commit, str) or not _COMMIT.fullmatch(commit):
         raise ValueError(f"{name}: 'dataset.commit' debe ser un SHA de 40 caracteres hexadecimales")
     raw = data.get("labels")
     if not isinstance(raw, dict):

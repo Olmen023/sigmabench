@@ -61,6 +61,10 @@ First version.
 - A corrupt EVTX that yields no records (missing, truncated or zeroed chunks, or a header
   declaring more chunks than the file holds) is reported as a sample error instead of a clean sample with 0 events. A valid empty
   EVTX is still not an error.
+- Reports are written through temporary files, so a failed write no longer leaves a truncated
+  report.
+- Malformed labels files, `--inputs-meta` files and toy rules exit with code 2 and name the file
+  instead of a traceback; `--inputs-meta` rejects duplicate keys.
 - Markdown percentages are computed from the counts (no double rounding: 14/17 is 82.4 %).
 - Rule text and sample errors cannot inject HTML, images or links with custom text into the
   Markdown report, and IDs or paths cannot break its tables and lists.

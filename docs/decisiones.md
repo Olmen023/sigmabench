@@ -497,6 +497,15 @@ revisión Opus.**
     - `samples_digest_sha256` cubre solo las rutas; `metodologia.md` y `reproducir.md` daban a
       entender que cubría el contenido.
 
+47. **Tramo 14: fuzzing de la CLI y escritura de los informes.** Lo decide el orquestador.
+    - Los informes se codifican enteros, se escriben en temporales y solo entonces sustituyen a los
+      anteriores: ningún informe queda a medias. Si falla la segunda sustitución (en Windows, por
+      tener `report.md` abierto en otro programa), queda un `report.json` nuevo y el `report.md`
+      anterior, con salida 2.
+    - Los errores de lectura y de formato nombran el fichero. `--inputs-meta` rechaza las claves
+      repetidas, igual que el fichero de etiquetas.
+    - Campaña, errores y límites en `docs/robustez.md`.
+
 ## Dudas abiertas
 
 - El autor de los commits locales lleva un correo personal: hay que decidir antes del primer push
