@@ -73,11 +73,30 @@ están en [diseno.md](diseno.md).
   `ParentUser`. Además de disparar de más, B no puede casar ninguna condición positiva sobre
   estos campos ni sobre los del punto anterior.
 - La variante B de registro (4657; `registry_event`, `registry_set` y `registry_add`) exige
-  `OperationType` con el texto traducido («New registry value created», «Existing registry value
-  modified»). El EVTX crudo trae un código `%%nnnn` y el banco no lo traduce, así que hoy esas
-  variantes B no pueden disparar sobre un EVTX. EVTX-ATTACK-SAMPLES no tiene ningún 4657: lo del
-  código se deduce de cómo llegan otros campos codificados (`%%14674` en `OperationType` de otros
-  eventos del conjunto), no de un 4657 observado.
+  `OperationType` con el texto de Windows («New registry value created», «Existing registry value
+  modified») y el EVTX trae un código `%%nnnn`, así que esas variantes no pueden disparar sobre un
+  EVTX. El código no se traduce a propósito, porque dispararían de más: en el 4657, `ObjectName` es
+  la clave sin el nombre del valor (que va en `ObjectValueName`) y `NewValue` no usa el formato de
+  Sysmon (`DWORD (0x…)`, `Binary Data`), así que los filtros `not` sobre ellos no filtran y una
+  regla que acaba en la clave casa con cualquiera de sus valores [D52]. EVTX-ATTACK-SAMPLES no tiene
+  ningún 4657: que `OperationType` llegue como código se deduce de otros eventos, no se ha observado.
+
+## Valores crudos
+
+El EVTX guarda códigos donde el visor de Windows muestra texto, y algunas reglas piden el texto.
+Para que no cuenten como «no detecta» por el formato, el lector [D52]:
+
+- Añade la traducción al inglés, sin quitar el valor crudo (el campo pasa a ser `[crudo,
+  traducido]`), en `AccessList` de Security (4656, 4659, 4661, 4662, 4663, 4691, 5140 y 5145;
+  derechos estándar 1537-1541 y de fichero 4416-4424) y en `Source Name`/`SourceName` de Defender
+  1116 y 1119 (818 y 897).
+- Quita los espacios finales de `LogonProcessName` en Security (el valor crudo no se conserva).
+
+Es una tabla fija: los textos son los de `msobjs.dll.mui` y `MpEvMsg.dll.mui` en-US de Windows 11,
+sin adaptarlos a ninguna regla (una que pide `WriteDAC` sigue sin casar con `WRITE_DAC`). Los
+demás códigos y campos se quedan crudos, así que las reglas que piden su texto no casan. No se ha
+contrastado con los ficheros de otras versiones de Windows. Como en el texto de Windows, un
+`contains: 'DELETE'` casa también con `DeleteChild`.
 
 ## Exclusiones y sus motivos
 

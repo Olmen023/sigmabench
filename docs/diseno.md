@@ -217,6 +217,10 @@ lo trae (en el System 104, el registro borrado); las que añade el pipeline mira
   `Source Name`, `Process Name`, `Threat Name` y `Feature Name` se copian además como `NewValue`,
   `OldValue`, `SourceName`, `ProcessName`, `ThreatName` y `Feature_Name`, que son los nombres que
   piden las reglas; no se pisa un campo existente (decisión 50).
+- `win_codes.normalize` (decisión 52), antes de los alias: en los canales, `EventID` y campos de su
+  tabla, un valor con códigos `%%nnnn` conocidos pasa a ser `[crudo, traducido]`; y en Security,
+  `LogonProcessName` pierde los espacios finales. El detalle está en
+  [metodologia.md](metodologia.md#valores-crudos).
 - Un registro que falla (excepción de la biblioteca o del aplanado) se salta y se cuenta en
   `records_skipped`. Los pánicos de Rust (`pyo3_runtime.PanicException`, que hereda de
   `BaseException`) se tratan igual: en la apertura, `ValueError`; en un registro, registro

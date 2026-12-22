@@ -543,7 +543,7 @@ revisión Opus.**
     - En `Windows Defender/Operational`, el lector copia `New Value`, `Old Value`, `Source Name`,
       `Process Name`, `Threat Name` y `Feature Name` a los nombres que piden las reglas, sin quitar
       el original ni pisar un campo existente (8 reglas). Dos de ellas piden el texto de
-      `SourceName`, que en el EVTX es un código `%%nnnn`: siguen sin disparar hasta que se traduzca.
+      `SourceName`, que en el EVTX es un código `%%nnnn`: las arregla la decisión 52.
     - El motor corrige en su copia del pipeline los canales que pySigma nombra mal: `dns-client` (5
       reglas), `security-mitigations` (2), `vhdmp`, `hyper-v-worker` y `kernel-event-tracing` (sin
       reglas hoy). Verificado con `wevtutil el` en un Windows 11. La corrección va indexada por el
@@ -568,6 +568,24 @@ revisión Opus.**
     - Coste: la muestra del cambio de contraseña DSRM (carpeta Credential Access) deja de constar
       como detectada. Su regla dispara, pero declara persistence y privilege-escalation, así que
       cuenta como fuera de etiqueta. El recuento de credential-access no cambia (19 de 39).
+
+52. **Valores crudos del EVTX (decisión del mantenedor, 2026-12-22).** Algunas reglas piden el texto
+    que muestra Windows y el EVTX guarda un código `%%nnnn`, o un valor con espacios de relleno, así
+    que contaban como «no detecta» por el formato.
+    - El lector añade la traducción al inglés y conserva el crudo (`[crudo, traducido]`), con una
+      tabla fija por canal, EventID y campo (`win_codes.py`): `AccessList` en Security y `Source
+      Name` en Defender 1116 y 1119. Quita los espacios finales de `LogonProcessName` en Security.
+    - Los textos son los de los recursos en-US de Windows, comprobados uno a uno, y no se adaptan a
+      ninguna regla. El banco no lee ninguna DLL, para que sea determinista.
+    - Condición del mantenedor: no crear detecciones falsas. Por eso queda fuera `OperationType` del
+      4657: traducido, varias reglas de registro dispararían de más en la variante B, porque sus
+      filtros miran el nombre del valor o el formato de Sysmon. En `AccessList`, 16 códigos en 8
+      EventID contra las reglas reales solo dan disparos nuevos en 5145.
+    - Efecto en las 278 muestras: 6 pares regla-muestra nuevos y ninguno perdido; Lateral Movement
+      pasa de 11 a 14 de 47. En `privexchange_dirkjan`, la regla de Pass the Hash dispara según su
+      texto, aunque el ataque es otro, y cuenta como fuera de etiqueta.
+    - Quedan como límites el `%{guid}` de `ObjectType` (4662), las reglas que piden `Message` y el
+      resto de códigos. Con el motor de juguete, un campo traducido se compara como lista.
 
 ## Dudas abiertas
 

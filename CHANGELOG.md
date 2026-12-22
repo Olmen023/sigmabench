@@ -72,6 +72,9 @@ First version.
   pySigma's logsource mapping gets wrong are corrected (DNS client, Security Mitigations, VHDMP,
   Hyper-V Worker, Kernel EventTracing); rule conditions on `Channel` see the cleared log in System
   event 104; and `System/Keywords` is exposed.
+- The `evtx` reader adds the English Windows text next to raw `%%nnnn` codes (`[raw, translated]`) in
+  the Security `AccessList` and the Defender 1116/1119 `Source Name`, and strips trailing spaces
+  from the Security `LogonProcessName`: rules asking for the text no longer count as misses.
 - Reports are written through temporary files, so a failed write no longer leaves a truncated
   report.
 - Malformed labels files, `--inputs-meta` files and toy rules exit with code 2 and name the file
