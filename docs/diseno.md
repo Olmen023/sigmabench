@@ -340,7 +340,7 @@ Ejemplo del motor de juguete (sin atribución ni enlaces; más abajo, lo que añ
 ```json
 {
   "schema_version": "2.2",
-  "tool": {"name": "sigmabench", "version": "0.1.0"},
+  "tool": {"name": "sigmabench", "version": "0.2.0"},
   "engine": "toy",
   "reader": "json",
   "inputs": {

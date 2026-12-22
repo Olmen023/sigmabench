@@ -1,6 +1,6 @@
 [project]
 name = "sigmabench"
-version = "0.1.0"
+version = "0.2.0"
 description = "Open benchmark harness for Sigma rules over ATT&CK-labelled event logs."
 readme = "README.md"
 license = "MIT"

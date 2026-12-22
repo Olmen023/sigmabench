@@ -14,7 +14,7 @@ Not related to other projects that use the name "sigmabench".
 
 ## Status
 
-Version 0.1.0, not released. Implemented: labels from the sample path or from a sidecar file,
+Version 0.2.0, not released. Implemented: labels from the sample path or from a sidecar file,
 metrics, JSON/Markdown reports (schema 2.2), the CLI, a real rule engine over the pySigma AST
 (`--engine pysigma-ast`, with the Sysmon and Windows audit pipelines) and an EVTX reader
 (`--reader evtx`). Rules the engine cannot evaluate faithfully are excluded with a reason and

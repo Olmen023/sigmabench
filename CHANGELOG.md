@@ -4,6 +4,24 @@ All notable changes are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - unreleased
+
+### Added
+
+- `sigmabench compare`: what changes between two reports (samples detected or lost per label, rules
+  added, removed, excluded or with other counts), as JSON (`sigmabench-compare/1`) and Markdown. It
+  draws no conclusion when anything other than the rules changed. `--fail-on-lost` exits with code 3
+  if a sample stops being detected.
+- `run --benign <dir>`: counts which rules fire on logs that the user declares benign. Reports made with
+  it use schema 2.3; without it, reports do not change.
+- `sigmabench navigator`: per-technique detection as an ATT&CK Navigator layer (format 4.5).
+
+### Changed
+
+- The version now goes up with every change of behaviour, so that `compare` can notice it.
+- CI actions updated to Node 24 (`actions/checkout` v6.1.0, `astral-sh/setup-uv` v8.3.2), still pinned
+  by commit.
+
 ## [0.1.0] - unreleased
 
 First version.
@@ -38,18 +56,6 @@ First version.
 - Synthetic performance benchmark (`benchmarks/bench.py`, results in `docs/rendimiento.md`) and a
   step-by-step guide to reproduce the published report (`docs/reproducir.md`).
 - Rule `author` fields in reports drop e-mail addresses when loaded; `author_email_omitted` flags it.
-- `sigmabench compare`: what changes between two reports (samples detected or lost per label, rules
-  added, removed, excluded or with other counts), as JSON (`sigmabench-compare/1`) and Markdown. It
-  draws no conclusion when anything other than the rules changed. `--fail-on-lost` exits with code 3
-  if a sample stops being detected.
-- `run --benign <dir>`: counts which rules fire on logs that the user declares benign. Reports made with
-  it use schema 2.3; without it, reports do not change.
-- `sigmabench navigator`: per-technique detection as an ATT&CK Navigator layer (format 4.5).
-
-### Changed
-
-- CI actions updated to Node 24 (`actions/checkout` v6.1.0, `astral-sh/setup-uv` v8.3.2), still pinned
-  by commit.
 
 ### Security
 

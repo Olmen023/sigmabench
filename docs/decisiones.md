@@ -608,7 +608,7 @@ revisión Opus.**
     - El README declara los límites conocidos.
 
 55. **`sigmabench compare <antes.json> <despues.json>` (pedida por el mantenedor; los detalles los
-    decidió el agente que la programó y están pendientes de que él los confirme).**
+    decidió el agente que la programó y él los confirmó el 2026-12-22).**
     - **Un solo formato propio**, `sigmabench-compare/1`, en JSON y Markdown. El informe de `run` no
       cambia. Se escribe en `compare.json` y `compare.md`.
     - **Detección por muestra sin las etiquetas de las reglas.** Se deduce de
@@ -628,7 +628,8 @@ revisión Opus.**
       avisa, pero no cambia el código: un 0 con ese aviso no significa que no haya regresión.
     - **Límite señalado por el asesor:** los dos informes publicados dicen `0.1.0` aunque el código
       cambió. Si además cambian las reglas, `compare` no puede notarlo. Se declara en cada
-      comparación; evitarlo pide subir la versión en cada cambio de comportamiento.
+      comparación; evitarlo pide subir la versión en cada cambio de comportamiento
+      (decisión 60).
     - **Reglas:** se emparejan por id; las excluidas sin id propio, por ruta. Misma ruta con otro id
       es otra regla. Toda regla citada lleva autor y enlace (decisión 31); un enlace que no tenga la
       forma del de `run` es entrada no válida.
@@ -649,13 +650,13 @@ revisión Opus.**
       versión fijada.
     - El workflow solo se ejecuta en `main` y en los PR, así que en la rama no se ha probado.
 
-57. **Tiempo máximo por muestra: solo el diseño (decidido por el asesor, pendiente de que el
-    mantenedor lo confirme).** Un límite de reloj no puede dar siempre el mismo informe, y la única
+57. **Tiempo máximo por muestra: solo el diseño (propuesto por el asesor y confirmado por el
+    mantenedor el 2026-12-22).** Un límite de reloj no puede dar siempre el mismo informe, y la única
     forma de aplicarlo es otro proceso, que contradice la decisión 24. El diseño y sus motivos están en
     `docs/robustez.md`. El riesgo ya estaba documentado, con un `timeout` externo como remedio.
 
-58. **`run --benign <dir>`: qué reglas saltan en registros que el usuario declara benignos (decidido
-    por el asesor, pendiente de que el mantenedor lo confirme).**
+58. **`run --benign <dir>`: qué reglas saltan en registros que el usuario declara benignos (propuesto
+    por el asesor y confirmado por el mantenedor el 2026-12-22).**
     - Es opcional. Sin ella, el informe es idéntico byte a byte al de antes, con esquema 2.2. Con ella,
       el esquema es 2.3: el informe declara la versión mínima que lo describe.
     - Se dan recuentos de ficheros y eventos por regla, y ninguna tasa. No se llaman falsos positivos:
@@ -673,8 +674,8 @@ revisión Opus.**
     - `compare` no compara estos disparos, y un informe con la opción frente a otro sin ella da el aviso
       `esquema`.
 
-59. **`sigmabench navigator <informe.json>`: capa de ATT&CK Navigator (decidido por el asesor,
-    pendiente de que el mantenedor lo confirme).**
+59. **`sigmabench navigator <informe.json>`: capa de ATT&CK Navigator (propuesto por el asesor y
+    confirmado por el mantenedor el 2026-12-22).**
     - Formato 4.5, comprobado en el repositorio oficial `mitre-attack/attack-navigator`. La capa se
       genera, pero no se ha abierto en Navigator.
     - Solo se pintan las técnicas que etiquetan alguna muestra. Ni las que declaran las reglas ni todas
@@ -687,6 +688,14 @@ revisión Opus.**
     - Las tácticas van como texto en la descripción. No se fija el campo `tactic` de cada técnica.
     - Navigator no muestra las técnicas retiradas y el banco no puede saber cuáles son: la descripción
       lista todas las exportadas. La versión de ATT&CK solo se declara con `--attack-version`.
+
+60. **La versión sube con cada cambio de comportamiento (confirmado por el mantenedor el
+    2026-12-22).** `compare` distingue el código por la versión que consta en el informe.
+    - Se empieza con 0.2.0, que añade `compare`, `navigator` y `--benign`. Un cambio que altere los
+      resultados o las órdenes sube la versión en `__init__.py`, `pyproject.toml` y `uv.lock`, y se
+      anota en el CHANGELOG. Los cambios de documentación o de pruebas no la suben.
+    - No implica publicar: no hay etiqueta ni versión publicada. Los informes de `docs/resultados/`
+      conservan la suya, 0.1.0.
 
 ## Dudas abiertas
 

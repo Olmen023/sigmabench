@@ -12,6 +12,8 @@ Thanks for your interest. sigmabench is small and pre-release; keep changes focu
 - **Reports:** output must stay deterministic (no timestamps, no absolute paths, LF line
   endings). A change that removes or redefines a report key bumps the major schema version;
   adding keys bumps the minor one ([docs/diseno.md](docs/diseno.md)).
+- A change of behaviour bumps the version in `__init__.py`, `pyproject.toml` and `uv.lock`, with a
+  CHANGELOG entry (decision 60).
 - **Labels:** the technique sidecar in `labels/` is only frozen by the maintainer. Never label
   a sample based on which Sigma rules fire on it (that would be circular).
 - **Data and privacy:** no event content, personal names (other than rule authors' names and
