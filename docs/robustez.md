@@ -1,7 +1,7 @@
 # Robustez frente a entradas maliciosas
 
 Registro del tramo 7 (decisión 39). Tras el coste cuadrático de `clean_author` (commit
-`04e392e`) se revisó todo lo que lee entrada no confiable: YAML de reglas, EVTX, JSON de juguete,
+`5013889`) se revisó todo lo que lee entrada no confiable: YAML de reglas, EVTX, JSON de juguete,
 sidecar de etiquetas, `--inputs-meta`, las regex propias y las regex que traen las reglas (`re` y
 comodines).
 

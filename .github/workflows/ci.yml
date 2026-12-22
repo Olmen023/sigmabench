@@ -18,15 +18,12 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
-      # TODO: fijar SHA — sustituir por el SHA de commit de actions/checkout v4 (versión prevista
-      # v4.x), con la versión en un comentario: `actions/checkout@<sha40> # v4.x.y`.
-      - uses: actions/checkout@v4
+      # Acciones fijadas por SHA de commit (decisión 54).
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
-      # TODO: fijar SHA — sustituir por el SHA de commit de astral-sh/setup-uv v6 (versión
-      # prevista v6.x), con la versión en un comentario: `astral-sh/setup-uv@<sha40> # v6.x.y`.
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           version: "0.11.6"
           python-version: "3.13"

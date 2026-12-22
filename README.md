@@ -10,6 +10,8 @@ metrics as JSON and Markdown:
 - per rule: hits, firings outside the expected label (`off_target`), firings per pipeline variant,
   and the rule's author and link (attribution required by the DRL).
 
+Not related to other projects that use the name "sigmabench".
+
 ## Status
 
 Version 0.1.0, not released. Implemented: labels from the sample path or from a sidecar file,
@@ -87,20 +89,44 @@ labels file (`--labels <name>.labels.json`); see [labels/](labels/README.md).
 A provisional, non-official real report (per tactic, without a sidecar) is kept in
 [docs/resultados/](docs/resultados/); it is not a benchmark result.
 
+## Known limits
+
+- **The evaluator was cross-checked, but not by a fully independent one.** A second Sigma evaluator,
+  written without pySigma, agrees with it on every pair compared: 1.28 million distinct evaluations
+  over the real samples, although 81% of the conditions are never met by those events. Its first version was written without reading this one, but it was then aligned
+  on six points, and parts of it were written with knowledge of the expected behaviour. Keywords,
+  `neq`, `fieldref` with `cased`, date modifiers and the pipelines were not cross-checked. The second
+  evaluator is not in this repository (decision 48 in [docs/decisiones.md](docs/decisiones.md)).
+- **Large integers.** `lt`/`lte`/`gt`/`gte` lose precision above 2^53, because pySigma rounds the
+  limit written in the rule.
+- **DNS Server analytic log.** One rule relies on a channel name that pySigma probably gets wrong. It
+  has not been checked on a Windows Server with the DNS role, so that rule may never fire.
+- **Registry rules on Windows audit events (4657).** `OperationType` keeps its raw code, because
+  translating it made several rules fire wrongly. The audit variant of `registry_event`,
+  `registry_set` and `registry_add` rules needs its text, so it can never fire on EVTX files.
+- **Partly damaged EVTX files.** If some events can be read but whole chunks are missing, the sample
+  is evaluated without a warning. None of the 278 samples is affected.
+- **Technique labels are a draft** proposed by an AI agent and not yet reviewed by the maintainer.
+
+The full list is in [docs/metodologia.md](docs/metodologia.md) (Spanish).
+
 ## Attribution and licenses
 
 - Code: MIT ([LICENSE](LICENSE)).
 - Sigma rules: SigmaHQ, under the
   [Detection Rule License (DRL) 1.1](https://github.com/SigmaHQ/Detection-Rule-License). They are
-  not redistributed. Reports cite each rule's id, title, relative path, `author` field (as
+  not redistributed. Reports cite each rule's id, title, relative path, status, level, ATT&CK tags,
+  `author` field (as
   required by the DRL, with any e-mail address removed) and, if `rules_commit` is declared, a
   link pinned to that commit, where the full original `author` field can be read. With
   `rules_commit`, `--rules` must be the release root or the run exits with code 2.
 - Samples: EVTX-ATTACK-SAMPLES, GPL-3.0, commit `4ceed2f4706daf601c212a8f91c113dd85349a2c`. Not
   redistributed; reports contain only relative paths and counts, never event content.
+- Dependencies: pySigma and its two pipelines are LGPL-2.1, `evtx` is MIT. They are installed from
+  PyPI, not copied here ([docs/dependencias.md](docs/dependencias.md)).
 - `labels/`: MIT, like the code (covered by [LICENSE](LICENSE)). The sidecar and its evidence
   notes are original work: technique IDs per relative path plus short paraphrases. They contain
-  no events and no text copied from the dataset.
+  no events; at most, a field name or a minimal value.
 
 ## Security note
 

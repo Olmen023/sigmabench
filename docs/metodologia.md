@@ -181,6 +181,13 @@ el resultado con la evaluación sin prefiltro [D24].
   (`records_skipped`) [D17].
 - Los valores de `--inputs-meta` son declarados, no verificados; lo verificado es
   `rules_digest_sha256` [D23].
+- El evaluador se contrastó con otro escrito sin pySigma, que no es del todo independiente: se
+  alineó en seis puntos y no cubre keywords, `neq`, `fieldref` con `cased`, fechas ni pipelines
+  [D48].
+- `lt`, `lte`, `gt` y `gte` pierden precisión con enteros mayores que 2^53 [D48].
+- Una regla del canal analítico de DNS Server puede no disparar nunca: falta comprobar el nombre
+  del canal en un Windows Server con ese rol [D50].
+- Un EVTX que se lee en parte, con chunks perdidos, se evalúa sin aviso [D45].
 - La cobertura de `defense-evasion` no es comparable con informes sin la tabla de equivalencias
   [D26].
 - Entradas hostiles [D39]: las regex propias, los comodines y los lectores tienen coste lineal, y
