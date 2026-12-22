@@ -182,4 +182,5 @@ def test_errored_sample_gives_no_credit_even_with_hits() -> None:
     (label,) = m.labels
     assert (label.samples_errored, label.samples_detected, label.detected) == (1, 0, False)
     (rm,) = m.rules
-    assert (rm.fired_samples, rm.hits, rm.variants) == (0, 0, {})
+    assert (rm.fired_samples, rm.hits) == (0, 0)
+    assert rm.variants == {"A": {"samples": 0, "events": 0}, "B": None}

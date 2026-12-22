@@ -5,9 +5,10 @@ Qué se deduce de la ruta:
 - Tácticas, si un directorio se llama como una táctica de ATT&CK Enterprise
   (`Defense Evasion` -> `defense-evasion`).
 
-EVTX-ATTACK-SAMPLES organiza por táctica y NO incluye IDs de técnica en las rutas, así que con
-ese conjunto la ruta sola da etiquetas de táctica. Las de técnica se aportan con un fichero
-lateral JSON (`--labels`, nombrado `<algo>.labels.json`), que sustituye a las etiquetas por ruta.
+EVTX-ATTACK-SAMPLES organiza por táctica y casi nunca lleva IDs de técnica en las rutas (3 de
+sus 278 ficheros `.evtx`, en el nombre), así que con ese conjunto la ruta sola da en la práctica
+etiquetas de táctica. Las de técnica se aportan con un fichero lateral
+JSON (`--labels`, nombrado `<algo>.labels.json`), que sustituye a las etiquetas por ruta.
 """
 
 from __future__ import annotations
@@ -68,7 +69,10 @@ def tactics_match(a: str, b: str) -> bool:
     return a == b or b in TACTIC_EQUIVALENCES.get(a, frozenset())
 
 
-_TECH_IN_PATH = re.compile(r"(?<![A-Za-z0-9])[Tt](\d{4})(?:\.(\d{3}))?(?![0-9])")
+# Ni pegado a letras o dígitos, ni el padre de un sufijo más largo (`.0011`, `.001abc`).
+_TECH_IN_PATH = re.compile(
+    r"(?<![A-Za-z0-9])[Tt](\d{4})(?:\.(\d{3}))?(?![A-Za-z0-9]|\.\d{3}[A-Za-z0-9])"
+)
 _TECH_EXACT = re.compile(r"^[Tt](\d{4})(?:\.(\d{3}))?$")
 
 

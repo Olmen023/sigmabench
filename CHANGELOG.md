@@ -61,3 +61,9 @@ First version.
 - A corrupt EVTX that yields no records (missing, truncated or zeroed chunks, or a header
   declaring more chunks than the file holds) is reported as a sample error instead of a clean sample with 0 events. A valid empty
   EVTX is still not an error.
+- Markdown percentages are computed from the counts (no double rounding: 14/17 is 82.4 %).
+- Rule text and sample errors cannot inject HTML, images or links with custom text into the
+  Markdown report, and IDs or paths cannot break its tables and lists.
+- Path labelling no longer reads a technique ID glued to letters or digits, nor the parent
+  technique when a longer suffix follows (`T1059.0011`).
+- `rules[].variants` keeps its documented shape when every sample fails.

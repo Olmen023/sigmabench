@@ -38,6 +38,9 @@ class RuleMetric:
     variants: dict[str, dict[str, int] | None] | None = None
 
 
+# Variantes de pipeline que desglosa el informe (las del motor `pysigma-ast`).
+VARIANT_NAMES: tuple[str, ...] = ("A", "B")
+
 # Campos de `RuleInfo` por los que se desglosan las reglas evaluadas.
 BREAKDOWN_FIELDS: tuple[str, ...] = ("origin", "status", "level")
 NO_VALUE = "(sin valor)"  # clave del desglose cuando la regla no trae ese campo
@@ -170,7 +173,8 @@ def _variants(rule: RuleInfo, ok: list[SampleResult]) -> dict[str, dict[str, int
     Una variante que la regla no tiene (p. ej. sin B) vale None, no `0/0`: así se distingue de
     una variante que existe y no dispara.
     """
-    counts: dict[str, dict[str, int]] = {}
+    # Se parte de ceros: sin ninguna muestra válida la forma sigue siendo la documentada.
+    counts = {v: {"samples": 0, "events": 0} for v in VARIANT_NAMES}
     for r in ok:
         for variant, by_rule in (r.variant_fired or {}).items():
             slot = counts.setdefault(variant, {"samples": 0, "events": 0})

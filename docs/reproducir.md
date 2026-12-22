@@ -124,4 +124,6 @@ ambos ficheros.) Sin diferencias, la reproducción es exacta. Qué puede diferir
 
 Si el JSON difiere, mira primero `inputs.rules_digest_sha256` y `inputs.samples_digest_sha256`: si
 no coinciden, las entradas no son las mismas (reglas o conjunto distintos) y el resto no es
-comparable.
+comparable. Que coincidan no basta para las muestras: `samples_digest_sha256` cubre solo sus rutas
+relativas, **no su contenido** (el de las reglas sí cubre el contenido), así que comprueba aparte
+que el conjunto está en el commit indicado y sin ficheros modificados.

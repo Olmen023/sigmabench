@@ -111,8 +111,11 @@ el resultado con la evaluación sin prefiltro [D24].
 
 ## Determinismo
 
-- El informe no lleva fecha ni rutas absolutas y registra las huellas SHA-256 de las reglas y de
-  las muestras [P5]. Ningún texto de error lleva rutas absolutas [P6, D17].
+- El informe no lleva fecha ni rutas absolutas y registra dos huellas SHA-256 de las entradas
+  [P5]: `rules_digest_sha256` cubre la ruta relativa y el contenido de las reglas;
+  `samples_digest_sha256` cubre **solo las rutas relativas** de las muestras, no su contenido, así
+  que no detecta un fichero modificado que conserve el nombre. Ningún texto de error lleva rutas
+  absolutas [P6, D17].
 - Se escribe siempre con LF, también en Windows [D15], y `.gitattributes` conserva LF en los
   informes versionados [D27].
 - La comprobación de cierre de una ejecución real es repetirla y comparar los dos JSON y los dos

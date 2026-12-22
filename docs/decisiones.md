@@ -479,6 +479,24 @@ revisión Opus.**
       primeros chunks conserva sus eventos **sin aviso** (ver «Dudas abiertas»).
     - Ninguna de las 278 muestras cumple el criterio y el informe provisional no cambia.
 
+46. **Tramo 13: errores menores de una auditoría de las métricas.** Un recálculo independiente del
+    informe provisional, escrito sin mirar `metrics.py`, no encontró ninguna diferencia en las
+    cifras. Sí estos errores, arreglados con una prueba que fallaba antes (`test_auditoria.py`):
+    - Los porcentajes del Markdown salen de los recuentos, no de la tasa ya redondeada (14/17
+      salía 82,3 %).
+    - Los textos de las reglas y los errores de las muestras no son de confianza: en el Markdown
+      se escapa lo que abriría HTML, imágenes o enlaces con texto propio, y los ID y las rutas no
+      pueden salir de su tramo de código. Las URL sueltas siguen siendo enlazables (algunos
+      autores las ponen) y `_`, `~` y `&` no se escapan. Límite: con el motor de juguete, un ID
+      que lleve `\|` aún puede partir su fila.
+    - Un ID de técnica en la ruta no puede ir pegado a letras o dígitos, ni dar la técnica padre
+      si le sigue un sufijo de tres dígitos y algo más (`T1059.0011`, o una fecha:
+      `T1059.20210101`). Con uno o dos dígitos (`T1059.01`) se sigue leyendo la padre. Las 278
+      rutas dan lo mismo que antes.
+    - `variants` conserva la forma documentada aunque ninguna muestra sea válida.
+    - `samples_digest_sha256` cubre solo las rutas; `metodologia.md` y `reproducir.md` daban a
+      entender que cubría el contenido.
+
 ## Dudas abiertas
 
 - El autor de los commits locales lleva un correo personal: hay que decidir antes del primer push

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
@@ -346,21 +347,45 @@ def to_json(report: dict[str, Any]) -> str:
     return json.dumps(report, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
 
 
-def _pct(v: float | None) -> str:
-    return "n/d" if v is None else f"{v * 100:.1f} %"
+def _pct(done: int, total: int) -> str:
+    """Porcentaje desde los recuentos: la tasa del JSON ya va redondeada a 4 decimales."""
+    return f"{done / total * 100:.1f} %" if total else "n/d"
+
+
+def _flat(text: Any) -> str:
+    """Saltos de línea como espacio."""
+    return str(text).replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
 
 
 def _cell(text: Any) -> str:
-    """Texto seguro en una celda Markdown: `\\` y `|` escapados, saltos de línea como espacio."""
-    flat = str(text).replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
-    return flat.replace("\\", "\\\\").replace("|", "\\|")
+    """Una línea segura en Markdown: sin HTML, imágenes ni enlaces con texto propio."""
+    out = _flat(text).replace("\\", "\\\\")
+    for char in "|<*`[":
+        out = out.replace(char, "\\" + char)
+    return out
+
+
+def _code(text: str) -> str:
+    """Tramo de código en línea que aguanta acentos graves y saltos de línea (CommonMark)."""
+    flat = _flat(text)
+    fence = "`"
+    runs = set(re.findall("`+", flat))
+    while fence in runs:
+        fence += "`"
+    pad = " " if flat.startswith("`") or flat.endswith("`") else ""
+    return f"{fence}{pad}{flat}{pad}{fence}"
+
+
+def _id(rule_id: str) -> str:
+    """ID de regla como código, también dentro de una tabla (el de juguete es texto libre)."""
+    return _code(rule_id).replace("|", "\\|")
 
 
 def _source_cell(source: str | None, url: str | None) -> str:
     """Ruta relativa de la regla, enlazada a SigmaHQ si hay `rules_commit` (decisión 31)."""
     if not source:
         return "-"
-    text = _cell(source).replace("[", "\\[").replace("]", "\\]")
+    text = _cell(source).replace("]", "\\]")  # `_cell` ya escapa «[»
     return f"[{text}]({url})" if url else text
 
 
@@ -439,7 +464,7 @@ def _inputs_lines(report: dict[str, Any]) -> list[str]:
         )
     degraded = inp.get("rules_variant_a_failed")
     if degraded is not None:
-        ids = ", ".join(f"`{r}`" for r in degraded["rule_ids"])
+        ids = ", ".join(_id(r) for r in degraded["rule_ids"])
         lines.append(
             "- Reglas evaluadas solo con la variante B (falló A): "
             f"{degraded['count']}" + (f" ({ids})" if ids else "")
@@ -533,7 +558,7 @@ def _variant_comparison_lines(fired: list[dict[str, Any]]) -> list[str]:
         if name == "sin desglose" and not ids:
             continue
         ordered = sorted(ids)
-        shown = ", ".join(f"`{i}`" for i in ordered[:VARIANT_LIST_LIMIT]) or "-"
+        shown = ", ".join(_id(i) for i in ordered[:VARIANT_LIST_LIMIT]) or "-"
         rest = len(ordered) - VARIANT_LIST_LIMIT
         if rest > 0:
             shown += f" (y {rest} más)"
@@ -557,9 +582,9 @@ def to_markdown(report: dict[str, Any]) -> str:
         "## Resumen",
         "",
         f"- Técnicas detectadas: {s['techniques_detected']}/{s['techniques_total']} "
-        f"({_pct(s['technique_detection_rate'])})",
+        f"({_pct(s['techniques_detected'], s['techniques_total'])})",
         f"- Tácticas detectadas: {s['tactics_detected']}/{s['tactics_total']} "
-        f"({_pct(s['tactic_detection_rate'])})",
+        f"({_pct(s['tactics_detected'], s['tactics_total'])})",
         "",
         "## Por etiqueta",
         "",
@@ -568,7 +593,7 @@ def to_markdown(report: dict[str, Any]) -> str:
         "|---|---|---:|---:|---:|---:|---|",
     ]
     for m in report["labels"]:
-        rules = ", ".join(f"`{r}`" for r in m["detecting_rules"]) or "-"
+        rules = ", ".join(_id(r) for r in m["detecting_rules"]) or "-"
         mark = "sí" if m["detected"] else "NO"
         lines.append(
             f"| {m['label']} | {m['kind']} | {m['samples']} | {m['samples_errored']} "
@@ -602,15 +627,16 @@ def to_markdown(report: dict[str, Any]) -> str:
         rule += "---|"
     lines += ["", "## Por regla", "", intro, "", header, rule]
     for r in fired:
-        row = f"| `{r['rule_id']}` | {_cell(r['title'])} |"
+        row = f"| {_id(r['rule_id'])} | {_cell(r['title'])} |"
         if not toy:
             author = "-" if r["author"] is None else _cell(r["author"])
             row += f" {author} | {_source_cell(r['source'], r['url'])} |"
         row += (
             f" {_cell(r['origin'] or '-')} "
-            f"| {r['status'] or '-'} | {r['level'] or '-'} "
+            f"| {_cell(r['status'] or '-')} | {_cell(r['level'] or '-')} "
             f"| {r['hits']} | {r['off_target']} | {r['unscored']} "
-            f"| {r['off_target_opportunities']} | {_pct(r['off_target_rate'])} |"
+            f"| {r['off_target_opportunities']} "
+            f"| {_pct(r['off_target'], r['off_target_opportunities'])} |"
         )
         if with_variants:
             row += f" {_variant_cell(r['variants'])} |"
@@ -620,11 +646,11 @@ def to_markdown(report: dict[str, Any]) -> str:
     errored = [x for x in report["samples"] if x["error"]]
     if errored:
         lines += ["", "## Muestras con error", ""]
-        lines += [f"- `{x['path']}`: {x['error']}" for x in errored]
+        lines += [f"- {_code(x['path'])}: {_cell(x['error'])}" for x in errored]
     partial = {x["path"]: x["records_skipped"] for x in report["samples"]}
     if s["samples_partial"]:
         lines += ["", "## Muestras parciales (registros ilegibles saltados)", ""]
-        lines += [f"- `{p}`: {partial[p]} registros saltados" for p in s["samples_partial"]]
+        lines += [f"- {_code(p)}: {partial[p]} registros saltados" for p in s["samples_partial"]]
     credits = [] if toy else attribution(report["inputs"]["declared_meta"])
     if credits:
         lines += ["", "## Atribución", ""]

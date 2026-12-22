@@ -83,7 +83,7 @@ sigmabench labels --samples <conjunto> [--labels <algo>.labels.json] [--reader j
 La técnica se deduce de la ruta del fichero relativa al directorio del conjunto:
 
 1. Cualquier segmento con un ID `T####` o `T####.###` aporta una técnica (sin distinguir
-   mayúsculas; el ID no puede ir pegado a otras letras o dígitos).
+   mayúsculas; el ID no puede ir pegado a otras letras o dígitos, tampoco tras el sufijo).
 2. Un directorio que se llame como una táctica de ATT&CK Enterprise (`Defense Evasion`,
    `defense-evasion`) aporta una táctica.
 3. Opcionalmente, un fichero lateral (sidecar) **sustituye por completo** a las etiquetas por
@@ -292,8 +292,8 @@ no), las de `inputs.rules_variant_a_failed.rules`/`rules_variant_b_failed.rules`
   `rules_commit` declarado y un motor real, toda ruta debe empezar por `rules/` o `rules-*/` (y
   no por `rules*/rules*/`, que indica un nivel de más); si no, salida 2.
 - En el Markdown, la tabla «Por regla» de un motor real añade las columnas «Autor» y «Fichero»
-  (la ruta, enlazada si hay `url`). En las celdas se escapan `\` y `|`, y los saltos de línea
-  pasan a espacio. El JSON guarda el autor ya saneado, sin más cambios.
+  (la ruta, enlazada si hay `url`). En las celdas se escapan `\`, `|`, `<`, `*`, `[` y el
+  acento grave, y los saltos de línea pasan a espacio. El JSON guarda el autor ya saneado, sin más cambios.
 - Estos nombres de autor son atribución exigida por la licencia: es la única excepción a la regla
   «sin nombres de personas» del repositorio.
 
