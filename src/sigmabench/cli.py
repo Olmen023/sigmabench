@@ -1,4 +1,4 @@
-"""CLI: `sigmabench run` y `sigmabench labels`."""
+"""CLI: `sigmabench run`, `sigmabench labels` y `sigmabench compare`."""
 
 from __future__ import annotations
 
@@ -15,6 +15,9 @@ from pathlib import Path
 from typing import Any
 
 from sigmabench import __version__
+from sigmabench.compare import compare_reports
+from sigmabench.compare_input import load_report
+from sigmabench.compare_report import comparison_markdown
 from sigmabench.interfaces import (
     EventReader,
     ReportsExclusions,
@@ -100,6 +103,8 @@ ENGINE_PACKAGES: dict[str, tuple[str, ...]] = {
     "pysigma-ast": ("pysigma", "pysigma-pipeline-sysmon", "pysigma-pipeline-windows"),
 }
 READER_PACKAGES: dict[str, tuple[str, ...]] = {"json": (), "evtx": ("evtx",)}
+# Con `compare --fail-on-lost`. No es 1, que es lo que da Python con una excepción sin capturar.
+EXIT_LOST = 3
 RULE_SUFFIXES = (".json", ".yml", ".yaml")
 
 # Lista blanca de --inputs-meta (decisiones 23 y 31): valores declarados, no verificados.
@@ -139,6 +144,17 @@ def _parser() -> argparse.ArgumentParser:
     lb.add_argument("--samples", type=Path, required=True)
     lb.add_argument("--labels", type=Path)
     lb.add_argument("--reader", choices=sorted(READERS), default="json")
+
+    c = sub.add_parser("compare", help="dice qué cambia entre dos informes report.json")
+    c.add_argument("before", type=Path, metavar="antes.json", help="informe de partida")
+    c.add_argument("after", type=Path, metavar="despues.json", help="informe nuevo")
+    c.add_argument("--out", type=Path, help="directorio de salida (por defecto, solo stdout)")
+    c.add_argument("--format", choices=("json", "md", "both"), default="both")
+    c.add_argument(
+        "--fail-on-lost",
+        action="store_true",
+        help=f"sale con código {EXIT_LOST} si alguna muestra deja de detectarse",
+    )
     return p
 
 
@@ -306,18 +322,41 @@ def _cmd_run(args: argparse.Namespace) -> int:
         variant_a_failed=failures.variant_a_failed if failures else None,
         variant_b_failed=failures.variant_b_failed if failures else None,
     )
-    text_json, text_md = to_json(report), to_markdown(report)
+    _emit(args, "report", to_json(report), to_markdown(report))
+    return 0
+
+
+def _emit(args: argparse.Namespace, stem: str, text_json: str, text_md: str) -> None:
+    """Escribe `<stem>.json` y `<stem>.md` en `--out`, o uno de los dos en stdout."""
     if args.out:
         reports = {}
         if args.format in ("json", "both"):
-            reports["report.json"] = text_json
+            reports[f"{stem}.json"] = text_json
         if args.format in ("md", "both"):
-            reports["report.md"] = text_md
+            reports[f"{stem}.md"] = text_md
         _write_reports(args.out, reports)
         print(f"informe escrito en {args.out}")
     else:
         sys.stdout.write(text_md if args.format == "md" else text_json)
+
+
+def _cmd_compare(args: argparse.Namespace) -> int:
+    result = compare_reports(load_report(args.before), load_report(args.after))
+    for w in result["warnings"]:
+        print(f"aviso: no comparables ({w['code']}): {w['message']}", file=sys.stderr)
+    _emit(args, "compare", to_json(result), comparison_markdown(result))
+    lost = len(result["samples"]["detection_lost"])
+    if args.fail_on_lost and lost:
+        print(f"fallo: {lost} muestras dejan de detectarse", file=sys.stderr)
+        return EXIT_LOST
     return 0
+
+
+COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
+    "run": _cmd_run,
+    "labels": _cmd_labels,
+    "compare": _cmd_compare,
+}
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -326,7 +365,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     try:
-        return _cmd_labels(args) if args.command == "labels" else _cmd_run(args)
+        return COMMANDS[args.command](args)
     except MissingDependency as exc:
         print(f"error: falta {exc.module} (instala las dependencias: uv sync)", file=sys.stderr)
         return 2
