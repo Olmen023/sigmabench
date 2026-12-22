@@ -315,7 +315,7 @@ def test_run_real_claves_nuevas_del_informe(
     assert _run_real(dirs, tmp_path / "out", "--inputs-meta", str(meta)) == 0
     data = _json(tmp_path / "out")
     inp, summary = data["inputs"], data["summary"]
-    assert data["schema_version"] == "2.1" and data["engine"] == "pysigma-ast"
+    assert data["schema_version"] == "2.2" and data["engine"] == "pysigma-ast"
     assert set(inp["versions"]) == {
         "python",
         "pysigma",

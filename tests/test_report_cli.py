@@ -66,7 +66,7 @@ def test_cli_writes_reports_with_lf_only(fixtures_dir: Path, tmp_path: Path) -> 
 
 def test_json_report_schema_keys(run_result: RunResult, metrics: Metrics) -> None:
     data = json.loads(to_json(_report(run_result, metrics)))
-    assert data["schema_version"] == SCHEMA_VERSION == "2.1"
+    assert data["schema_version"] == SCHEMA_VERSION == "2.2"
     assert set(data) == {
         "schema_version",
         "tool",
@@ -292,7 +292,7 @@ def test_markdown_comparacion_por_variante(run_result: RunResult, metrics: Metri
     ]
     json_before = to_json(report)
     md = to_markdown(report)
-    assert to_json(report) == json_before  # no toca el informe (esquema 2.1, sin claves nuevas)
+    assert to_json(report) == json_before  # no toca el informe (esquema 2.2, sin claves nuevas)
     assert "## Comparación por variante" in md
     assert "De las 15 reglas que disparan en alguna muestra" in md
     assert "| solo A | 2 | `a1`, `a2` |" in md

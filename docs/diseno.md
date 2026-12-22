@@ -127,7 +127,8 @@ Comparación regla-muestra (`rule_matches_sample`):
   una es la padre de la otra (`T1059` casa con `T1059.001`; `T1059.001` no casa con `T1059.003`).
   Una regla sin etiquetas de técnica no es comparable en esa muestra.
 - Si la muestra solo tiene tácticas, se compara por táctica: dos tácticas casan si son iguales o
-  equivalentes según la tabla de abajo (`tactics_match`).
+  equivalentes según la tabla de abajo (`tactics_match`). Una regla sin etiquetas de táctica no es
+  comparable en esa muestra.
 - Si la muestra no tiene etiquetas, no puntúa.
 
 Equivalencia de tácticas (decisión 26). ATT&CK dividió Defense Evasion y las reglas de SigmaHQ
@@ -218,8 +219,8 @@ las de M que disparan alguna regla que **declara esa etiqueta** (con padre/hijo 
 la tabla de equivalencias para tácticas)
 **y** es comparable con la muestra (`rule_matches_sample` es `True`; `None` no da crédito, y una
 regla de otra técnica no puntúa por la táctica compartida); `detected` = `samples_detected > 0`;
-`rules_available` = reglas evaluadas que declaran la etiqueta o una táctica equivalente (no
-depende de la muestra);
+`rules_available` = reglas evaluadas que declaran la etiqueta, con el mismo casado: padre/hijo
+para técnicas y equivalencias para tácticas (no depende de la muestra);
 `detecting_rules` = qué reglas lo consiguieron. `rules_available = 0` separa «no hay regla» de
 «hay regla y no dispara».
 
@@ -297,7 +298,7 @@ no), las de `inputs.rules_variant_a_failed.rules`/`rules_variant_b_failed.rules`
 - Estos nombres de autor son atribución exigida por la licencia: es la única excepción a la regla
   «sin nombres de personas» del repositorio.
 
-## Formato del informe JSON (`schema_version` "2.1")
+## Formato del informe JSON (`schema_version` "2.2")
 
 Salida determinista: claves ordenadas, sin marcas de tiempo, ni rutas absolutas (tampoco en los
 textos de error) y siempre con saltos de línea LF (también en Windows), así que la misma entrada
@@ -308,7 +309,7 @@ Ejemplo del motor de juguete (sin atribución ni enlaces; más abajo, lo que añ
 
 ```json
 {
-  "schema_version": "2.1",
+  "schema_version": "2.2",
   "tool": {"name": "sigmabench", "version": "0.1.0"},
   "engine": "toy",
   "reader": "json",
@@ -349,6 +350,7 @@ Ejemplo del motor de juguete (sin atribución ni enlaces; más abajo, lo que añ
   "rules": [
     {"rule_id": "toy-whoami", "title": "whoami", "source": "whoami.json", "author": null,
      "author_email_omitted": false, "url": null, "origin": null, "status": null, "level": null,
+     "techniques": ["T1033"], "tactics": ["discovery"],
      "hits": 1, "off_target": 1, "unscored": 1, "fired_samples": 3,
      "off_target_opportunities": 3, "off_target_rate": 0.3333, "variants": null}
   ],
@@ -370,7 +372,8 @@ quedan así (valores ilustrativos; `<commit>` son los 40 hex declarados):
     {"rule_id": "<uuid>", "title": "Ejemplo", "source": "rules/windows/ejemplo regla.yml",
      "author": "Autor de la regla", "author_email_omitted": false, "url":
      "https://github.com/SigmaHQ/sigma/blob/<commit>/rules/windows/ejemplo%20regla.yml",
-     "origin": "rules", "status": "test", "level": "high", "hits": 1, "off_target": 0,
+     "origin": "rules", "status": "test", "level": "high",
+     "techniques": ["T1059.001"], "tactics": ["execution"], "hits": 1, "off_target": 0,
      "unscored": 0, "fired_samples": 1, "off_target_opportunities": 9, "off_target_rate": 0.0,
      "variants": {"A": {"samples": 1, "events": 2}, "B": null}}
   ],
@@ -425,8 +428,17 @@ La versión 2.1 (decisiones 31 y 34) es aditiva: `source`, `author`, `author_ema
 `rules_commit` admitido en `inputs.declared_meta`. Un
 lector del esquema 2.0 puede leer un informe 2.1 ignorando esas claves.
 
-Reglas de compatibilidad: añadir claves no cambia la versión; quitar o cambiar el significado de
-una clave sube la versión mayor. Las tasas son `null` cuando el denominador es 0.
+La versión 2.2 es aditiva: `techniques` y `tactics` en `rules[]`, listas ordenadas (vacías si la
+regla no declara ninguna) con las etiquetas `attack.*` que declara la regla, sin aplicar
+equivalencias. Con ellas, `samples[]`, `inputs.tactic_equivalences` y las definiciones de este
+documento se recalculan `labels`, las cifras de `rules[]` y `summary` sin las reglas originales
+(`tests/test_recalculo_json.py`); `rules[].variants` no, porque el JSON no da los disparos de cada
+muestra por variante. Las reglas excluidas no llevan esas listas: no entran en ninguna métrica.
+Un lector del esquema 2.0 o 2.1 puede leer un informe 2.2 ignorando las claves que no conoce.
+
+Reglas de compatibilidad: añadir claves no sube la versión mayor (desde la 2.1, sube la menor);
+quitar o cambiar el significado de una clave sube la mayor. Las tasas son `null` cuando el
+denominador es 0; si no, van redondeadas a 4 decimales.
 `rules_digest_sha256` cubre los sufijos `.json`, `.yml` y `.yaml` del directorio de reglas.
 
 El informe Markdown contiene el mismo contenido en tablas, más la sección de límites (y, con un
@@ -442,8 +454,8 @@ Con un motor real que desglosa por variante, el Markdown añade tras «Por regla
 hacen solo con A, solo con B y con ambas, según `rules[].variants` (una variante dispara si su
 `samples` es mayor que 0; «ambas» no exige que sea en la misma muestra), con los 10 primeros ids
 de cada grupo en orden de id y el número de los que no se listan. Si alguna regla dispara sin
-disparos por variante, se cuenta aparte como «sin desglose». No añade claves al JSON: el esquema
-sigue en 2.1. Con el motor de juguete, o si ninguna regla trae variantes, la sección no aparece.
+disparos por variante, se cuenta aparte como «sin desglose». No añade claves al JSON ni cambió la
+versión del esquema. Con el motor de juguete, o si ninguna regla trae variantes, la sección no aparece.
 
 ### Informe de ejemplo
 

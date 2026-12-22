@@ -19,7 +19,7 @@ First version.
   reason and a logsource prefilter.
 - `evtx` reader with flattened events and skipped corrupt records.
 - Toy engine and JSON reader for tests and demos.
-- Deterministic JSON (schema 2.1) and Markdown reports: per-label and per-rule metrics,
+- Deterministic JSON (schema 2.2) and Markdown reports: per-label and per-rule metrics,
   `off_target_rate`, breakdown by origin/status/level, input digests and declared metadata
   (`--inputs-meta`).
 - DRL attribution: rule `author` and a link pinned to `rules_commit` for every cited rule.
@@ -61,6 +61,10 @@ First version.
 - A corrupt EVTX that yields no records (missing, truncated or zeroed chunks, or a header
   declaring more chunks than the file holds) is reported as a sample error instead of a clean sample with 0 events. A valid empty
   EVTX is still not an error.
+- Each entry of `rules[]` lists the rule's `techniques` and `tactics`, so label, per-rule and summary
+  metrics can be recomputed from the JSON alone (`rules[].variants` cannot).
+- The attribution text now says that e-mail addresses are removed from `author`, and the Markdown
+  sample digest is labelled as covering paths only.
 - Boolean event values compare as `true`/`false`, as Windows writes them, in `cased` and `re`
   matches.
 - Reports are written through temporary files, so a failed write no longer leaves a truncated

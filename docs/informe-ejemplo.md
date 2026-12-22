@@ -2,11 +2,11 @@
 
 > Motor de juguete: no evalúa Sigma real; solo ejercita la tubería.
 
-- Esquema: 2.1 · herramienta 0.1.0
+- Esquema: 2.2 · herramienta 0.1.0
 - Motor: `toy` · lector: `json`
 - Versiones: python 3.13.5
 - Reglas evaluadas: 4 (sha256 `b0b6c3781201`)
-- Muestras: 6 (sha256 `322947667361`); etiquetadas 4, sin etiquetar 2, con error 1, parciales 0 (0 registros ilegibles saltados)
+- Muestras: 6 (sha256 de las rutas `322947667361`); etiquetadas 4, sin etiquetar 2, con error 1, parciales 0 (0 registros ilegibles saltados)
 - Etiquetas: solo por ruta (sin fichero de etiquetas)
 - Equivalencias de tácticas: la cobertura de `defense-evasion` es la unión de `defense-impairment` y `stealth` (y de las reglas que aún declaran `defense-evasion`); no es comparable con informes sin esta tabla (`inputs.tactic_equivalences`)
 

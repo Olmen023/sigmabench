@@ -527,6 +527,16 @@ revisión Opus.**
       las condiciones nunca se cumple en ellos. Sin contrastar: keywords, `neq`, `fieldref` con
       `cased`, los modificadores de fecha y los pipelines.
 
+49. **Esquema 2.2: etiquetas de cada regla en el informe (decisión del mantenedor, 2026-12-22).**
+    `rules[]` lleva `techniques` y `tactics` (listas ordenadas, posiblemente vacías) para que un
+    tercero recalcule `labels`, las cifras por regla y `summary` solo con el JSON.
+    - Es aditivo, como la 2.1. Las reglas excluidas no los llevan: no entran en ninguna métrica.
+    - `rules[].variants` sigue sin poder recalcularse: el JSON no da los disparos por variante de
+      cada muestra. El criterio de casado y el redondeo a 4 decimales están en `docs/diseno.md`.
+    - En la misma versión se corrige que el autor no va «tal cual» (se quitan los correos, decisión
+      34) y que la huella de las muestras del Markdown es la de sus rutas, no la de su contenido.
+    - `tests/test_recalculo_json.py` recalcula las métricas sin usar las funciones del paquete.
+
 ## Dudas abiertas
 
 - El autor de los commits locales lleva un correo personal: hay que decidir antes del primer push

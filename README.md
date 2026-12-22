@@ -13,7 +13,7 @@ metrics as JSON and Markdown:
 ## Status
 
 Version 0.1.0, not released. Implemented: labels from the sample path or from a sidecar file,
-metrics, JSON/Markdown reports (schema 2.1), the CLI, a real rule engine over the pySigma AST
+metrics, JSON/Markdown reports (schema 2.2), the CLI, a real rule engine over the pySigma AST
 (`--engine pysigma-ast`, with the Sysmon and Windows audit pipelines) and an EVTX reader
 (`--reader evtx`). Rules the engine cannot evaluate faithfully are excluded with a reason and
 listed in the report. The defaults (`--engine toy --reader json`) are a toy evaluator over JSON

@@ -17,7 +17,7 @@ from sigmabench.metrics import BREAKDOWN_FIELDS, Metrics
 from sigmabench.models import ExcludedRule, RuleInfo, VariantFailure
 from sigmabench.runner import RunResult
 
-SCHEMA_VERSION = "2.1"
+SCHEMA_VERSION = "2.2"
 TOY_ENGINE = "toy"
 
 LIMITATIONS: tuple[str, ...] = (
@@ -155,11 +155,13 @@ def attribution(declared_meta: Mapping[str, str] | None) -> list[str]:
         f" (commit {commit})" if commit else ""
     )
     return [
-        rules + " Toda regla citada conserva su autor (campo author, tal cual, o null si la "
-        "regla no lo trae), como exige la DRL." + links + " Las reglas no se redistribuyen: "
+        rules + " Toda regla citada conserva su autor (campo author sin las direcciones de "
+        "correo, que se quitan; null si la regla no lo trae o no queda texto), como exige la "
+        "DRL." + links + " Las reglas no se redistribuyen: "
         "de cada regla evaluada el informe solo cita su id, título, ruta relativa, autor, "
         "enlace, carpeta de origen, status y level (el Markdown, solo de las que disparan, más "
-        "el id de las evaluadas solo con la variante B); de cada regla evaluada con una sola "
+        "el id de las evaluadas solo con la variante B), y además, solo en el JSON, sus "
+        "técnicas y tácticas ATT&CK; de cada regla evaluada con una sola "
         "variante porque la otra falló, su id, ruta relativa, autor, enlace, tipo de error y "
         "motivo (solo el JSON); y de cada excluida, su id, ruta relativa, autor, enlace y "
         "motivo (solo el JSON).",
@@ -317,6 +319,9 @@ def build_report(
                 "origin": info[m.rule_id].origin,
                 "status": info[m.rule_id].status,
                 "level": info[m.rule_id].level,
+                # Etiquetas declaradas por la regla: con ellas se recalculan las métricas (2.2).
+                "techniques": sorted(info[m.rule_id].techniques),
+                "tactics": sorted(info[m.rule_id].tactics),
                 "hits": m.hits,
                 "off_target": m.off_target,
                 "unscored": m.unscored,
@@ -478,7 +483,8 @@ def _inputs_lines(report: dict[str, Any]) -> list[str]:
             + "; lista en `inputs.rules_variant_b_failed` del JSON"
         )
     lines += [
-        f"- Muestras: {inp['samples_count']} (sha256 `{inp['samples_digest_sha256'][:12]}`); "
+        f"- Muestras: {inp['samples_count']} (sha256 de las rutas "
+        f"`{inp['samples_digest_sha256'][:12]}`); "
         f"etiquetadas {s['samples_labelled']}, sin etiquetar {s['samples_unlabelled']}, "
         f"con error {s['samples_errored']}, parciales {len(s['samples_partial'])} "
         f"({s['records_skipped']} registros ilegibles saltados)",
@@ -613,7 +619,7 @@ def to_markdown(report: dict[str, Any]) -> str:
     rule = "|---|---|"
     if not toy:
         # Atribución DRL (decisión 31): autor y ruta, enlazada si hay rules_commit.
-        intro += " Autor: campo author de la regla, tal cual."
+        intro += " Autor: campo author de la regla, sin direcciones de correo."
         header += " Autor | Fichero |"
         rule += "---|---|"
     header += (

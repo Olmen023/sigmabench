@@ -91,6 +91,10 @@ métricas por táctica). Escribe `<out>/report.json` y `<out>/report.md`; el pro
 
 Compara el JSON con el publicado byte a byte.
 
+**Aviso temporal:** el publicado es de esquema 2.1 y la versión actual escribe el 2.2, así que ahora
+no coinciden. Difieren solo en `schema_version`, en `rules[].techniques` y `rules[].tactics`, y en
+la frase de atribución de `limitations`. Volverán a coincidir cuando se regenere el publicado.
+
 Linux:
 
 ```
@@ -107,9 +111,8 @@ fc /b <out>\report.json docs\resultados\2026-12-19-tacticas-provisional.json
 ambos ficheros.) Sin diferencias, la reproducción es exacta. Qué puede diferir y por qué:
 
 - **Markdown.** El `.md` publicado es anterior a la sección «Comparación por variante» (decisión
-  36). El `report.md` regenerado la añade, así que **no** coincide byte a byte con el publicado; el
-  JSON sí debe ser idéntico, porque esa sección se deriva de datos que ya estaban en él y el
-  esquema no cambió. Comprueba el JSON, no el Markdown.
+  36). El `report.md` regenerado la añade, así que **no** coincide byte a byte con el publicado; esa
+  sección se deriva de datos que ya estaban en el JSON. Comprueba el JSON, no el Markdown.
 - **Dependencias.** `inputs.versions` del JSON recoge las versiones de Python, pySigma, los
   pipelines y `evtx`. Con `uv sync --frozen` salen las de `uv.lock`; si cambiaran, el informe
   puede cambiar (y esas versiones, que van en el propio informe, lo delatarían). Python
