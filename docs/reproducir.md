@@ -1,7 +1,7 @@
 # Reproducir el informe provisional
 
 Guía paso a paso para regenerar desde cero el informe
-[`docs/resultados/2026-12-19-tacticas-provisional.json`](resultados/2026-12-19-tacticas-provisional.json)
+[`docs/resultados/2026-12-22-tacticas-provisional.json`](resultados/2026-12-22-tacticas-provisional.json)
 (y su `.md`) y compararlo con el publicado. Es un informe provisional por táctica, sin fichero de
 etiquetas: no es un resultado oficial (ver [metodologia.md](metodologia.md)).
 
@@ -89,29 +89,23 @@ métricas por táctica). Escribe `<out>/report.json` y `<out>/report.md`; el pro
 
 ## 5. Comprobación
 
-Compara el JSON con el publicado byte a byte.
-
-**Aviso temporal:** el publicado es anterior al esquema 2.2 (decisión 49) y al cambio de etiquetas
-por ruta (decisión 51), así que ahora no coinciden. Volverán a coincidir cuando se regenere.
+Compara el JSON con el publicado byte a byte (el Markdown se deriva de él y también debe coincidir).
 
 Linux:
 
 ```
-cmp <out>/report.json docs/resultados/2026-12-19-tacticas-provisional.json
+cmp <out>/report.json docs/resultados/2026-12-22-tacticas-provisional.json
 ```
 
 Windows (cmd):
 
 ```
-fc /b <out>\report.json docs\resultados\2026-12-19-tacticas-provisional.json
+fc /b <out>\report.json docs\resultados\2026-12-22-tacticas-provisional.json
 ```
 
 (en PowerShell, `fc` es un alias de `Format-Custom`: usa `cmd /c fc /b ...` o `Get-FileHash` en
 ambos ficheros.) Sin diferencias, la reproducción es exacta. Qué puede diferir y por qué:
 
-- **Markdown.** El `.md` publicado es anterior a la sección «Comparación por variante» (decisión
-  36). El `report.md` regenerado la añade, así que **no** coincide byte a byte con el publicado; esa
-  sección se deriva de datos que ya estaban en el JSON. Comprueba el JSON, no el Markdown.
 - **Dependencias.** `inputs.versions` del JSON recoge las versiones de Python, pySigma, los
   pipelines y `evtx`. Con `uv sync --frozen` salen las de `uv.lock`; si cambiaran, el informe
   puede cambiar (y esas versiones, que van en el propio informe, lo delatarían). Python

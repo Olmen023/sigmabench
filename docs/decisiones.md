@@ -564,7 +564,7 @@ revisión Opus.**
     - Efecto medido sobre el provisional: privilege-escalation pasa de 44 a 45 de 66 (la regla de
       SID History pasa a contar como acierto) y desaparecen las filas de técnicas (1 de 3). Como
       esas 3 muestras pasan a compararse por táctica, `off_target_opportunities` varía entre -3 y
-      +3 en 1786 reglas. Los disparos de cada muestra no cambian.
+      +3 en 1785 reglas. Los disparos de cada muestra no cambian.
     - Coste: la muestra del cambio de contraseña DSRM (carpeta Credential Access) deja de constar
       como detectada. Su regla dispara, pero declara persistence y privilege-escalation, así que
       cuenta como fuera de etiqueta. El recuento de credential-access no cambia (19 de 39).
@@ -586,6 +586,11 @@ revisión Opus.**
       texto, aunque el ataque es otro, y cuenta como fuera de etiqueta.
     - Quedan como límites el `%{guid}` de `ObjectType` (4662), las reglas que piden `Message` y el
       resto de códigos. Con el motor de juguete, un campo traducido se compara como lista.
+
+53. **Informe provisional regenerado una sola vez, con fecha 2026-12-22.** Recoge las decisiones 49,
+    51 y 52 y sustituye como informe vigente al del 2026-12-19, que se conserva (decisión 36). Cambian 9
+    de las 278 muestras; `docs/resultados/2026-12-22-cambios.md` explica cada una. Dos ejecuciones
+    dan el mismo JSON y el mismo Markdown, byte a byte.
 
 ## Dudas abiertas
 

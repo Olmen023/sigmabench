@@ -485,9 +485,10 @@ versión del esquema. Con el motor de juguete, o si ninguna regla trae variantes
 una demostración del formato, no un resultado: el motor es de juguete y el informe oficial esperará
 a las etiquetas congeladas.
 
-`resultados/2026-12-19-tacticas-provisional.{json,md}` es el informe real PROVISIONAL de la
+`resultados/2026-12-22-tacticas-provisional.{json,md}` es el informe real PROVISIONAL de la
 decisión 21 (motor `pysigma-ast`, lector `evtx`, solo por táctica y sin sidecar). No es un
-resultado oficial y el README no lo cita como tal.
+resultado oficial y el README no lo cita como tal. Sustituye como vigente al del 2026-12-19; las diferencias,
+muestra a muestra, están en `resultados/2026-12-22-cambios.md`.
 
 ## Reproducibilidad
 
