@@ -101,7 +101,8 @@ deterministic, like `run`.
   by themselves, so exit code 0 with that warning does not mean "no regression".
 
 With the two provisional reports in [docs/resultados/](docs/resultados/), 4 samples become detected
-and 1 stops being detected, and the result is "not comparable" because 3 samples changed label.
+and 1 stops being detected, and the result is "not comparable" because 3 samples changed label
+and the report schema is newer.
 
 ## Your own benign logs
 
@@ -125,8 +126,9 @@ uv run sigmabench navigator report.json --out <out-dir>
 ```
 
 writes `navigator.json`, a layer (format 4.5) with the techniques that label at least one sample:
-detected, not detected, no rule for it, or not measured. It needs a report made with technique labels
-(`--labels`); with tactic labels only, as in the published reports, it exits with code 2. The layer is
+detected, not detected, no rule for it, or not measured. Technique labels come
+from `--labels` or from technique IDs in the sample paths; a report without any, such as the published
+one of 2026-12-22, exits with code 2. The layer is
 marked as provisional when the report is. It has not been opened in Navigator yet.
 
 ## What it measures and what it does not

@@ -13,6 +13,7 @@ import re
 from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,9 @@ from sigmabench.report import SIGMAHQ_URL, TOY_ENGINE
 
 # El informe real ocupa 3 MB. Más allá de este tope, leerlo costaría cerca de un GB de memoria.
 MAX_REPORT_BYTES = 64 * 1024 * 1024
+# La salida crece con muestras x etiquetas x reglas: un informe de 1 MB podía pedir varios GB. El
+# informe real ronda los 1000 cruces.
+MAX_CROSSINGS = 1_000_000
 SCHEMA_MAJOR = "2"
 KINDS: tuple[str, ...] = ("technique", "tactic")
 # Valores declarados que muestra la comparación; los demás se ignoran.
@@ -30,7 +34,8 @@ META_KEYS: tuple[str, ...] = ("rules_release", "rules_commit", "rules_zip_sha256
 _SCHEMA = re.compile(r"[0-9]{1,4}\.[0-9]{1,4}")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _LABEL_FORMATS: dict[str, re.Pattern[str]] = {
-    "technique": re.compile(r"T[0-9]{4}(?:\.[0-9]{3})?"),
+    # `\d`, como `labeling`: lo que `run` acepta en una ruta tiene que poder leerse aquí.
+    "technique": re.compile(r"T\d{4}(?:\.\d{3})?"),
     # No se exige que esté en `TACTICS`: un esquema 2.x posterior puede traer tácticas nuevas.
     "tactic": re.compile(r"[a-z]+(?:-[a-z]+)*"),
 }
@@ -71,7 +76,7 @@ class SampleRow:
     fired: frozenset[str]  # vacío si la muestra dio error: no cuenta en ninguna métrica
     error: str | None
 
-    @property
+    @cached_property
     def keys(self) -> tuple[LabelKey, ...]:
         return tuple(("technique", t) for t in self.techniques) + tuple(
             ("tactic", t) for t in self.tactics
@@ -109,6 +114,10 @@ class ReportData:
     labels: dict[LabelKey, LabelRow]
     # {ruta: {etiqueta de la muestra: reglas que la detectan ahí}}, solo con alguna regla.
     detected: dict[str, dict[LabelKey, frozenset[str]]]
+
+    @cached_property
+    def excluded_ids(self) -> frozenset[str]:
+        return frozenset(x.rule_id for x in self.excluded)
 
     @property
     def provisional(self) -> bool:
@@ -189,7 +198,7 @@ def _unique(items: list[str], where: str) -> list[str]:
 
 
 def _names(value: Any, where: str) -> list[str]:
-    return _unique([_name(v, where) for v in _list(value, where)], where)
+    return _unique([_text(v, where) for v in _list(value, where)], where)
 
 
 def _labels_of(value: Any, kind: str, where: str) -> tuple[str, ...]:
@@ -324,7 +333,8 @@ def _rules(value: Any) -> dict[str, Rule]:
     for n, item in enumerate(_list(value, "rules")):
         where = f"rules[{n}]"
         row = _obj(item, where)
-        rule_id = _name(_get(row, "rule_id", where), f"{where}.rule_id")
+        # Vacío incluido: `run` acepta un `id: ""` en una regla de juguete.
+        rule_id = _text(_get(row, "rule_id", where), f"{where}.rule_id")
         if rule_id in out:
             raise ValueError(f"rules repite {_short(rule_id)}")
         author, omitted, url = _attribution(row, where)
@@ -372,7 +382,7 @@ def _excluded(value: Any) -> tuple[Rule, ...]:
         author, omitted, url = _attribution(row, at)
         out.append(
             Rule(
-                rule_id=_name(_get(row, "rule_id", at), f"{at}.rule_id"),
+                rule_id=_text(_get(row, "rule_id", at), f"{at}.rule_id"),
                 source=_source(row, at),
                 reason=_name(_get(row, "reason", at), f"{at}.reason"),
                 title=None,
@@ -451,7 +461,15 @@ def _detected(
     regla detecte alguna de las técnicas de esa muestra. Vale para todo el esquema 2.x.
     """
     out: dict[str, dict[LabelKey, frozenset[str]]] = {}
+    crossings = 0
     for path, s in samples.items():
+        for k in s.keys:
+            if k in labels:
+                crossings += min(len(s.fired), len(labels[k].detecting_rules))
+        if crossings > MAX_CROSSINGS:
+            raise ValueError(
+                f"demasiados cruces de muestras, etiquetas y reglas (máximo {MAX_CROSSINGS})"
+            )
         hits = {k: s.fired & labels[k].detecting_rules for k in s.keys if k in labels}
         if s.techniques:
             by_technique = frozenset[str]().union(

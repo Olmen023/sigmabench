@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from informes import COMMIT, report
+from informes import COMMIT, OTHER_RULES, report
 
 from sigmabench import compare_input
 from sigmabench.cli import EXIT_LOST, main
@@ -696,3 +696,69 @@ def test_el_autor_se_da_sin_correos(comparer: Comparer) -> None:
     before["rules"][0]["author"] = "Persona <x@ejemplo.org>"
     (row,) = comparer(before, report({}, {}))["rules_cited"]
     assert (row["author"], row["author_email_omitted"]) == ("Persona", True)
+
+
+# --- Hallazgos de la revisión independiente ----------------------------------------------------
+
+
+def test_reglas_distintas_sin_efecto_no_es_sin_cambios(comparer: Comparer) -> None:
+    samples: Json = {"a.evtx": (["execution"], [])}
+    rules: Json = {"r1": ["discovery"]}
+    out = comparer(report(rules, samples), report(rules, samples, **OTHER_RULES))
+    assert out["conclusion"]["code"] == "sin_efecto"
+    out = comparer(report(rules, samples), report({"r1": ["persistence"]}, samples, **OTHER_RULES))
+    assert out["conclusion"]["code"] == "misma_deteccion"
+    (row,) = out["rules"]["changed"]
+    assert row["labels"] == {"before": ["discovery"], "after": ["persistence"]}
+
+
+def test_regla_que_acierta_en_otra_muestra_con_las_mismas_cifras(comparer: Comparer) -> None:
+    """También sin las etiquetas de la regla, que faltan antes del esquema 2.2."""
+    samples: Json = {"a.evtx": (["execution"], ["r1"]), "b.evtx": (["discovery"], ["r1"])}
+    before = report({"r1": ["execution"]}, samples)
+    after = report({"r1": ["discovery"]}, samples, **OTHER_RULES)
+    for data in (before, after):
+        for key in ("techniques", "tactics"):
+            del data["rules"][0][key]
+    out = comparer(before, after)
+    assert out["conclusion"]["code"] == "mixta"
+    assert [r["rule_id"] for r in out["rules"]["changed"]] == ["r1"]
+
+
+def test_evaluada_que_queda_como_excluida_repetida(comparer: Comparer) -> None:
+    before = report({"r1": ["execution"]}, {"a.evtx": (["execution"], ["r1"])})
+    after = report({}, {"a.evtx": (["execution"], [])}, **OTHER_RULES)
+    after["inputs"]["rules_excluded"]["rules"] = [
+        {"rule_id": "r1", "source": f"rules/{n}.yml", "reason": "id_duplicado"}
+        for n in ("n2", "n1")
+    ]
+    out = comparer(before, after)["rules"]
+    assert [r["source"] for r in out["became_excluded"]] == ["rules/n1.yml"]
+    assert out["removed"] == []
+    assert [r["source"] for r in out["added"]] == ["rules/n2.yml"]
+    back = comparer(after, before)["rules"]
+    assert len(back["became_evaluated"]) == 1
+    assert back["added"] == []
+    assert [r["source"] for r in back["removed"]] == ["rules/n2.yml"]
+
+
+def test_lee_los_ids_y_las_tecnicas_que_run_acepta(comparer: Comparer) -> None:
+    """`id: ""` en una regla de juguete y cifras Unicode en una carpeta: `run` los publica."""
+    data = report({"": ["T１０５９"]}, {"a.evtx": (["T１０５９"], [""])}, engine="toy")
+    assert comparer(data, data)["conclusion"]["code"] == "sin_cambios"
+
+
+def test_informe_pequeno_con_salida_enorme_es_entrada_no_valida(
+    write: Write, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Muestras x etiquetas x reglas: 27 cruces con un tope de 26, y justo en el tope vale."""
+    ids = ["r1", "r2", "r3"]
+    labels = ["discovery", "execution", "persistence"]
+    data = report(dict.fromkeys(ids, labels), {f"{n}.evtx": (labels, ids) for n in range(3)})
+    path = str(write(data))
+    monkeypatch.setattr("sigmabench.compare_input.MAX_CROSSINGS", 27)
+    assert main(["compare", path, path]) == 0
+    monkeypatch.setattr("sigmabench.compare_input.MAX_CROSSINGS", 26)
+    capsys.readouterr()
+    assert main(["compare", path, path]) == 2
+    assert "demasiados cruces" in capsys.readouterr().err

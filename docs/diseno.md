@@ -524,12 +524,12 @@ muestra a muestra, están en `resultados/2026-12-22-cambios.md`.
 | Clave | Contenido |
 |---|---|
 | `comparable`, `warnings` | Si solo cambian las reglas, y si no, qué más cambia: `esquema`, `herramienta`, `motor`, `lector`, `versiones`, `muestras`, `conjunto`, `lectura`, `etiquetas`, `equivalencias` o `sin_explicar`, con el valor de cada lado |
-| `conclusion` | `no_concluyente` si hay algún aviso; si no, `sin_cambios`, `misma_deteccion`, `solo_ganancias`, `solo_perdidas` o `mixta` |
+| `conclusion` | `no_concluyente` si hay algún aviso; si no, `sin_cambios`, `sin_efecto` (cambian las reglas y nada más), `misma_deteccion`, `solo_ganancias`, `solo_perdidas` o `mixta` |
 | `provisional` | Si lo es cualquiera de los dos |
 | `inputs`, `totals` | Entradas y recuentos de cada informe; `rules_changed`: si cambia la huella de las reglas |
 | `labels` | Solo las etiquetas que cambian: cifras de antes y después, y muestras `gained` y `lost`, con la causa y las reglas que las detectan |
 | `samples` | `detection_gained` y `detection_lost`; muestras añadidas, retiradas, con otra etiqueta o leídas de otra forma; disparos que cambian |
-| `rules` | `added`, `removed`, `became_excluded`, `became_evaluated`, `exclusion_reason_changed` y `changed` (cifras y muestras); de las oportunidades fuera de etiqueta, solo un resumen |
+| `rules` | `added`, `removed`, `became_excluded`, `became_evaluated`, `exclusion_reason_changed` y `changed` (cifras, muestras o etiquetas); de las oportunidades fuera de etiqueta, solo un resumen |
 | `rules_cited`, `limitations` | Autor, título, ruta y enlace de cada regla citada; límites y licencia |
 
 - **Detección de una muestra.** Una regla detecta la etiqueta L en una muestra que la lleva si dispara
@@ -538,8 +538,8 @@ muestra a muestra, están en `resultados/2026-12-22-cambios.md`.
   necesitar las etiquetas de la regla, que faltan antes del esquema 2.2.
 - **Causa** de un cambio: `muestra` (solo está en un informe), `etiqueta`, `error` o `disparo`.
 - **Simetría.** Invertir el orden intercambia antes y después, y ganancias y pérdidas. De una regla
-  que está en los dos se cita la atribución del segundo.
-- **Entrada no confiable.** Tope de 64 MiB; se rechazan las claves repetidas, `NaN`, el JSON muy
+  que está en los dos se citan la ruta y la atribución del segundo, y también su ID si antes no tenía.
+- **Entrada no confiable.** Tope de 64 MiB y de un millón de cruces de muestras, etiquetas y reglas; se rechazan las claves repetidas, `NaN`, el JSON muy
   anidado, los tipos inesperados, las etiquetas y enlaces con otro formato y los informes cuyas
   cifras no salen de sus propias listas. Lo que no se usa se ignora.
 
@@ -551,7 +551,7 @@ muestra a muestra, están en `resultados/2026-12-22-cambios.md`.
 | Estado | `score` | Cuándo |
 |---|---|---|
 | Detectada | 1 | `samples_detected` > 0 |
-| No detectada, con reglas | 0 | Alguna regla evaluada la declara y no dispara |
+| No detectada, con reglas | 0 | Alguna regla evaluada la declara (o a su técnica padre o subtécnica) y ninguna acierta en sus muestras |
 | No detectada, sin reglas | 0 | `rules_available` = 0 |
 | Sin medir | no lleva | Todas sus muestras dieron error |
 

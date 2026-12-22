@@ -632,6 +632,10 @@ revisión Opus.**
     - **Reglas:** se emparejan por id; las excluidas sin id propio, por ruta. Misma ruta con otro id
       es otra regla. Toda regla citada lleva autor y enlace (decisión 31); un enlace que no tenga la
       forma del de `run` es entrada no válida.
+    - Si cambian las reglas y nada más, la conclusión es `sin_efecto`, no `sin_cambios`. Una regla
+      también sale como cambiada si solo cambian sus etiquetas o las muestras en las que acierta.
+    - Tope de un millón de cruces de muestras, etiquetas y reglas: la salida crece con ellos y un
+      informe de 1 MB podía pedir varios GB. El informe real ronda los mil.
     - Contrastada con `docs/resultados/2026-12-22-cambios.md`, escrito antes a mano: coinciden todas
       las cifras y muestras (`tests/test_compare.py`).
 
@@ -661,7 +665,10 @@ revisión Opus.**
       contenido. Es el único punto que no es añadir una clave: cambia el tipo de una que siempre valía
       `null`.
     - No toca `labels`, `rules`, `samples` ni `summary`. Un fichero ilegible se declara y no aborta. Un
-      directorio vacío, inexistente o que se solape con `--samples` es salida 2.
+      directorio vacío, inexistente o que comparta algún fichero con `--samples` (también por enlaces) es
+      salida 2. Los subdirectorios que son enlaces no se recorren, y se avisa.
+    - La huella del contenido se calcula antes de evaluar: si un registro cambia durante la ejecución,
+      no corresponde a lo evaluado.
     - El repositorio no incluye ningún corpus ni recomienda uno.
     - `compare` no compara estos disparos, y un informe con la opción frente a otro sin ella da el aviso
       `esquema`.
@@ -672,8 +679,8 @@ revisión Opus.**
       genera, pero no se ha abierto en Navigator.
     - Solo se pintan las técnicas que etiquetan alguna muestra. Ni las que declaran las reglas ni todas
       las de una táctica: eso afirmaría una cobertura que no se ha medido.
-    - Un informe sin técnicas, como los publicados, es salida 2: una capa vacía se leería como «nada
-      cubierto». Hace falta un fichero de etiquetas.
+    - Un informe sin técnicas, como el publicado el 2026-12-22, es salida 2: una capa vacía se leería
+      como «nada cubierto». Las técnicas salen del fichero de etiquetas o de los ID de las rutas.
     - Cuatro estados: detectada, no detectada con reglas, no detectada sin ninguna regla y sin medir
       (todas sus muestras con error). Este último no lleva puntuación.
     - Si el informe es provisional, lo dicen el nombre, la descripción y los metadatos de la capa.

@@ -41,6 +41,7 @@ from sigmabench.report import (
     check_rules_root,
     digest_files,
     digest_names,
+    digest_samples,
     to_json,
     to_markdown,
 )
@@ -182,17 +183,25 @@ def _inside(path: Path, root: Path) -> bool:
     return any(p.samefile(root) for p in (real, *real.parents))
 
 
+def _file_ids(samples: list[Sample]) -> set[tuple[int, int]]:
+    """Identidad de cada fichero, la misma por cualquier enlace, también duro."""
+    return {(st.st_dev, st.st_ino) for st in (s.path.stat() for s in samples)}
+
+
 def _benign_samples(benign: Path, samples: Path, reader: EventReader) -> list[Sample]:
     """Ficheros de `--benign`, sin etiquetas; ValueError si no hay o se solapan con `--samples`."""
     if not benign.is_dir():
         raise OSError(f"--benign: no es un directorio: {benign.name}")
     found = discover_samples(benign, reader.extensions)
-    # También fichero a fichero: un enlace dentro de un directorio puede apuntar al otro.
+    attacks = discover_samples(samples, reader.extensions)
+    # También fichero a fichero: un enlace dentro de un directorio puede apuntar al otro, o los
+    # dos a un mismo fichero de fuera.
     if (
         _inside(benign, samples)
         or _inside(samples, benign)
         or any(_inside(s.path, samples) for s in found)
-        or any(_inside(s.path, benign) for s in discover_samples(samples, reader.extensions))
+        or any(_inside(s.path, benign) for s in attacks)
+        or _file_ids(found) & _file_ids(attacks)
     ):
         raise ValueError(
             "--benign y --samples se solapan (el mismo directorio o fichero, o uno dentro del otro)"
@@ -201,6 +210,19 @@ def _benign_samples(benign: Path, samples: Path, reader: EventReader) -> list[Sa
         raise ValueError(
             f"--benign: no hay ningún fichero del lector {reader.name} "
             f"({', '.join(reader.extensions)})"
+        )
+    for s in found:
+        try:
+            s.rel_path.encode("utf-8")
+        except UnicodeEncodeError:
+            raise ValueError(
+                f"--benign: nombre de fichero que no es UTF-8: {ascii(s.path.name)}"
+            ) from None
+    linked = sum(p.is_symlink() and p.is_dir() for p in benign.resolve().rglob("*"))
+    if linked:
+        print(
+            f"aviso: --benign: {linked} subdirectorios son enlaces y no se recorren",
+            file=sys.stderr,
         )
     # Las etiquetas que daría la ruta no tienen sentido aquí.
     return [Sample(s.rel_path, s.path, frozenset(), frozenset()) for s in found]
@@ -339,6 +361,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
     benign_files = (
         None if args.benign is None else _benign_samples(args.benign, args.samples, reader)
     )
+    # Antes de evaluar: si los registros crecen mientras tanto, la huella no es la de esos cambios.
+    benign_digest = None if benign_files is None else digest_samples(benign_files)
     sidecar = load_sidecar(args.labels) if args.labels else None
     meta = load_inputs_meta(args.inputs_meta) if args.inputs_meta else None
     _check_meta_vs_sidecar(meta, sidecar)
@@ -358,11 +382,13 @@ def _cmd_run(args: argparse.Namespace) -> int:
     _warn_missing(samples, sidecar)
     result = run(engine, reader, rules, samples, progress=_progress)
     benign = None
-    if benign_files is not None:  # después de las muestras, con el mismo motor y lector
+    if (
+        benign_files is not None and benign_digest is not None
+    ):  # después de las muestras, con el mismo motor y lector
         benign = BenignCorpus(
             run(engine, reader, rules, benign_files, progress=_benign_progress),
             files_digest=digest_names(s.rel_path for s in benign_files),
-            content_digest=digest_files(args.benign, reader.extensions, mark_unreadable=True),
+            content_digest=benign_digest,
         )
     failures = engine if isinstance(engine, ReportsVariantFailures) else None
     report = build_report(

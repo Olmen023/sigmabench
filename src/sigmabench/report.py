@@ -15,7 +15,7 @@ from urllib.parse import quote
 from sigmabench import __version__
 from sigmabench.labeling import TACTIC_EQUIVALENCES, Sidecar
 from sigmabench.metrics import BREAKDOWN_FIELDS, Metrics, compute_benign
-from sigmabench.models import ExcludedRule, RuleInfo, VariantFailure
+from sigmabench.models import ExcludedRule, RuleInfo, Sample, VariantFailure
 from sigmabench.runner import RunResult
 
 SCHEMA_VERSION = "2.2"
@@ -80,24 +80,35 @@ ENGINE_LIMITATIONS: tuple[str, ...] = (
 SIGMAHQ_URL = "https://github.com/SigmaHQ/sigma"
 
 
-def digest_files(root: Path, suffixes: Iterable[str], *, mark_unreadable: bool = False) -> str:
-    """SHA-256 sobre (ruta relativa, contenido) de los ficheros con esos sufijos, ordenados.
+def _feed(h: hashlib._Hash, rel: str, path: Path) -> None:
+    """Añade (ruta, contenido). Por bloques: un registro puede no caber en memoria."""
+    h.update(rel.encode("utf-8") + b"\0")
+    with path.open("rb") as fh:
+        while block := fh.read(1 << 20):
+            h.update(block)
+    h.update(b"\0")
 
-    Con `mark_unreadable`, un fichero que no se puede leer no aborta: entra con una marca.
-    """
+
+def digest_files(root: Path, suffixes: Iterable[str]) -> str:
+    """SHA-256 sobre (ruta relativa, contenido) de los ficheros con esos sufijos, ordenados."""
     sufs = {s.lower() for s in suffixes}
     h = hashlib.sha256()
     base = root.resolve()
     # Orden por la ruta en texto POSIX, igual en Windows y Linux (WindowsPath ignora mayúsculas).
     for p in sorted(base.rglob("*"), key=lambda q: q.relative_to(base).as_posix()):
         if p.is_file() and p.suffix.lower() in sufs:
-            h.update(p.relative_to(base).as_posix().encode("utf-8") + b"\0")
-            try:
-                h.update(p.read_bytes() + b"\0")
-            except OSError:
-                if not mark_unreadable:
-                    raise
-                h.update(b"\1")
+            _feed(h, p.relative_to(base).as_posix(), p)
+    return h.hexdigest()
+
+
+def digest_samples(samples: Iterable[Sample]) -> str:
+    """Como `digest_files`, de una lista ya hecha. Un fichero ilegible entra con una marca."""
+    h = hashlib.sha256()
+    for s in samples:
+        try:
+            _feed(h, s.rel_path, s.path)
+        except OSError:
+            h.update(b"\1")
     return h.hexdigest()
 
 

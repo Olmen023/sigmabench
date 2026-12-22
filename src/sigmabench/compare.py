@@ -42,6 +42,10 @@ CONCLUSIONS: dict[str, str] = {
         "diferencias se listan, pero no se pueden atribuir solo a las reglas."
     ),
     "sin_cambios": "No cambia ninguna detección, ningún disparo ni ninguna regla.",
+    "sin_efecto": (
+        "Las reglas son distintas, pero en estas muestras no cambia ninguna detección, ningún "
+        "disparo ni ninguna cifra de regla."
+    ),
     "misma_deteccion": "Ninguna muestra gana ni pierde detección, aunque hay otros cambios.",
     "solo_ganancias": "Hay muestras que pasan a detectarse y ninguna deja de detectarse.",
     "solo_perdidas": "Hay muestras que dejan de detectarse y ninguna pasa a detectarse.",
@@ -88,7 +92,8 @@ def compare_reports(before: ReportData, after: ReportData) -> Json:
     if warnings:
         conclusion = "no_concluyente"
     elif not changed:
-        conclusion = "sin_cambios"
+        same_rules = before.rules_digest_sha256 == after.rules_digest_sha256
+        conclusion = "sin_cambios" if same_rules else "sin_efecto"
     else:
         gained, lost = bool(detection["gained"]), bool(detection["lost"])
         conclusion = {
@@ -262,8 +267,7 @@ def _elsewhere(rule_id: str, path: str, other: ReportData) -> str:
     if sample is None:
         return "muestra_ausente"
     if rule_id not in other.rules:
-        excluded = any(x.rule_id == rule_id for x in other.excluded)
-        return "excluida" if excluded else "ausente"
+        return "excluida" if rule_id in other.excluded_ids else "ausente"
     if sample.error is not None:
         return "muestra_con_error"
     return "dispara_sin_acierto" if rule_id in sample.fired else "no_dispara"
@@ -271,6 +275,8 @@ def _elsewhere(rule_id: str, path: str, other: ReportData) -> str:
 
 def _label_changes(before: ReportData, after: ReportData) -> list[Json]:
     found_b, found_a = _by_label(before), _by_label(after)
+    moved = {*before.detected, *after.detected}
+    causes = {p: _cause(p, before, after) for p in moved}
 
     def entries(
         key: LabelKey, paths: Iterable[str], here: ReportData, other: ReportData
@@ -278,7 +284,7 @@ def _label_changes(before: ReportData, after: ReportData) -> list[Json]:
         return [
             {
                 "path": p,
-                "cause": _cause(p, before, after),
+                "cause": causes[p],
                 "rules": [
                     {"rule_id": r, "other_report": _elsewhere(r, p, other)}
                     for r in sorted(here.detected[p][key])
@@ -321,9 +327,7 @@ def _detection(before: ReportData, after: ReportData, labels: list[Json]) -> dic
     y seguir detectada no es perderla. Ganarla es lo mismo al revés.
     """
 
-    def kept(path: str, key: LabelKey) -> bool:
-        return all(path in r.samples and key in r.samples[path].keys for r in (before, after))
-
+    kept = {b.path: {*b.keys} & {*a.keys} for b, a in _common(before, after)}
     out = {
         "gained": after.detected.keys() - before.detected.keys(),
         "lost": before.detected.keys() - after.detected.keys(),
@@ -331,7 +335,7 @@ def _detection(before: ReportData, after: ReportData, labels: list[Json]) -> dic
     for row in labels:
         key = (row["kind"], row["label"])
         for name, paths in out.items():
-            paths |= {e["path"] for e in row[name] if kept(e["path"], key)}
+            paths |= {e["path"] for e in row[name] if key in kept.get(e["path"], ())}
     return {name: sorted(paths) for name, paths in out.items()}
 
 
@@ -398,7 +402,8 @@ def _match_rules(before: ReportData, after: ReportData) -> list[RulePair]:
     """Empareja las reglas de los dos informes: por id y, si a alguna le falta, por ruta.
 
     Los ids de las excluidas pueden repetirse (`id_duplicado`): se empareja primero por id y ruta,
-    y un id o una ruta sueltos solo emparejan si son únicos en los dos lados.
+    y un id o una ruta sueltos solo emparejan si son únicos en los dos lados. Si una evaluada solo
+    queda en el otro lado como excluida repetida, se empareja con la primera por ruta.
     """
     pairs: list[RulePair] = [
         (rule, after.rules[i]) for i, rule in before.rules.items() if i in after.rules
@@ -427,9 +432,26 @@ def _match_rules(before: ReportData, after: ReportData) -> list[RulePair]:
             used_r.add(j)
         left = [r for i, r in enumerate(left) if i not in used_l]
         right = [r for j, r in enumerate(right) if j not in used_r]
+    gone = _first_excluded(left, right)
+    back = _first_excluded(right, left)
+    pairs += [(left[i], right[j]) for i, j in gone.items()]
+    pairs += [(left[i], right[j]) for j, i in back.items()]
+    left = [r for i, r in enumerate(left) if i not in gone and i not in back.values()]
+    right = [r for j, r in enumerate(right) if j not in back and j not in gone.values()]
     pairs += [(r, None) for r in left]
     pairs += [(None, r) for r in right]
     return pairs
+
+
+def _first_excluded(rules: list[Rule], others: list[Rule]) -> dict[int, int]:
+    """{evaluada de `rules`: primera excluida de `others` con su id}, por posiciones."""
+    first: dict[str, int] = {}
+    for j in sorted(range(len(others)), key=lambda j: others[j].source or ""):
+        if others[j].reason is not None:
+            first.setdefault(others[j].rule_id, j)
+    return {
+        i: first[r.rule_id] for i, r in enumerate(rules) if r.reason is None and r.rule_id in first
+    }
 
 
 def _unique_by(rules: list[Rule], key: Callable[[Rule], object]) -> dict[object, int]:
@@ -449,8 +471,17 @@ def _firings(r: ReportData) -> dict[str, set[str]]:
     return out
 
 
+def _hit_samples(r: ReportData) -> dict[str, set[str]]:
+    out: dict[str, set[str]] = {}
+    for path, by_label in r.detected.items():
+        for rule_id in frozenset[str]().union(*by_label.values()):
+            out.setdefault(rule_id, set()).add(path)
+    return out
+
+
 def _rule_changes(before: ReportData, after: ReportData, pairs: list[RulePair]) -> Json:
     fired_b, fired_a = _firings(before), _firings(after)
+    hits_b, hits_a = _hit_samples(before), _hit_samples(after)
     out: dict[str, list[Json]] = {
         name: []
         for name in (
@@ -475,7 +506,13 @@ def _rule_changes(before: ReportData, after: ReportData, pairs: list[RulePair]) 
             if b.off_target_opportunities != a.off_target_opportunities:
                 deltas.append(a.off_target_opportunities - b.off_target_opportunities)
             was, now = fired_b.get(b.rule_id, set()), fired_a.get(a.rule_id, set())
-            if _rule_counts(b) != _rule_counts(a) or was != now:
+            if (
+                _rule_counts(b) != _rule_counts(a)
+                or was != now
+                or hits_b.get(b.rule_id) != hits_a.get(a.rule_id)
+                # Un informe anterior al esquema 2.2 no trae las etiquetas: no se sabe si cambian.
+                or (None not in (b.labels, a.labels) and b.labels != a.labels)
+            ):
                 row |= {
                     "counts": _sides(_rule_counts(b), _rule_counts(a)),
                     "off_target_opportunities": _sides(

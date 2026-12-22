@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import quote
 
 Json = dict[str, Any]
 COMMIT = "a" * 40
+OTHER_RULES: Json = {"rules_digest_sha256": "2" * 64}
 
 
 def _match(rule: str, label: str) -> bool:
@@ -54,7 +56,7 @@ def report(rules: Json, samples: Json, excluded: Json | None = None, **over: Any
             "source": f"rules/{rule_id}.yml",
             "author": f"Autor {rule_id}",
             "author_email_omitted": False,
-            "url": f"https://github.com/SigmaHQ/sigma/blob/{COMMIT}/rules/{rule_id}.yml",
+            "url": f"https://github.com/SigmaHQ/sigma/blob/{COMMIT}/rules/{quote(rule_id)}.yml",
             **split(labels),
         }
         ok = [s for s in rows if s["error"] is None]

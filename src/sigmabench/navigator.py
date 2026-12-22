@@ -21,7 +21,7 @@ ATTACK_VERSION = re.compile(r"[0-9]{1,3}(?:\.[0-9]{1,2})?")
 DETECTED, MISSED, NO_RULE, NOT_READ = "#8ec843", "#ff6666", "#ffcc66", "#cccccc"
 LEGEND: tuple[tuple[str, str], ...] = (
     ("Detectada en alguna muestra", DETECTED),
-    ("No detectada: hay reglas y no disparan", MISSED),
+    ("No detectada: hay reglas y ninguna acierta en sus muestras", MISSED),
     ("No detectada: ninguna regla evaluada la declara", NO_RULE),
     ("Sin medir: todas sus muestras dieron error", NOT_READ),
 )
@@ -45,7 +45,8 @@ def navigator_layer(report: ReportData, attack_version: str | None = None) -> di
         comment = (
             f"Muestras detectadas: {found} de {row.samples}"
             + (f" ({row.samples_errored} con error)" if row.samples_errored else "")
-            + f". Reglas evaluadas que la declaran: {row.rules_available}."
+            + f". Reglas evaluadas que la declaran (o a su técnica padre o subtécnica): "
+            f"{row.rules_available}."
         )
         item: dict[str, Any] = {"techniqueID": label, "comment": comment}
         if found:

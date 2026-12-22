@@ -20,7 +20,7 @@ Json = dict[str, Any]
 _BIDI = frozenset("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 
 CAUSES: dict[str, str] = {
-    "disparo": "cambian las reglas que disparan",
+    "disparo": "cambian las reglas que disparan o sus etiquetas",
     "etiqueta": "cambia la etiqueta de la muestra",
     "error": "error de lectura en uno de los informes",
     "muestra": "la muestra solo está en un informe",
@@ -340,7 +340,7 @@ def _rule_sections(rules: Json) -> list[str]:
             f"{chances['rules']} reglas, entre {chances['min_delta']:+d} y "
             f"{chances['max_delta']:+d}."
         )
-    lines += _section("Reglas con otras cifras", body)
+    lines += _section("Reglas con otras cifras, muestras o etiquetas", body)
     for name, title in (("added", "Reglas añadidas"), ("removed", "Reglas retiradas")):
         evaluated = [r for r in rules[name] if r["excluded_reason"] is None]
         reasons = Counter(

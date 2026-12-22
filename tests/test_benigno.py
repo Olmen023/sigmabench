@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from collections.abc import Callable
@@ -10,11 +11,20 @@ from typing import Any
 
 import pytest
 
+from sigmabench import cli
 from sigmabench.cli import main
 from sigmabench.compare_input import load_report
 from sigmabench.labeling import discover_samples
 from sigmabench.metrics import compute
-from sigmabench.report import BenignCorpus, build_report, digest_names, to_json, to_markdown
+from sigmabench.report import (
+    BenignCorpus,
+    build_report,
+    digest_files,
+    digest_names,
+    digest_samples,
+    to_json,
+    to_markdown,
+)
 from sigmabench.runner import run
 from sigmabench.toy import JsonEventReader, ToyRuleEngine
 
@@ -379,3 +389,82 @@ def test_build_report_no_calcula_tasas(benign: Path) -> None:
     assert "falsos positivos" not in _section(to_markdown(report) + "\n## fin").replace(
         "no hay tasa de falsos positivos", ""
     )
+
+
+# --- Hallazgos de la revisión independiente ----------------------------------------------------
+
+
+@pytest.mark.parametrize("hard", [False, True])
+def test_solape_por_un_mismo_fichero_de_fuera(
+    hard: bool, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = _write(tmp_path / "fuera", {"x.json": [{"EventID": 1}]}) / "x.json"
+    attacks, logs = _write(tmp_path / "m", {}), _write(tmp_path / "b", {})
+    try:
+        if hard:
+            (attacks / "a.json").write_text("[]", encoding="utf-8")
+            os.link(attacks / "a.json", logs / "z.json")
+        else:
+            (attacks / "a.json").symlink_to(target)
+            (logs / "z.json").symlink_to(target)
+    except OSError:
+        pytest.skip("el sistema no deja crear enlaces")
+    assert "se solapan" in _fails(tmp_path, capsys, logs, attacks)
+
+
+def test_subdirectorio_enlazado_se_avisa(
+    benign: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    other = _write(tmp_path / "otro", {"c.json": [{"EventID": 1}]})
+    assert _cli(tmp_path / "s1", "--benign", str(benign)) == 0
+    assert "son enlaces" not in capsys.readouterr().err
+    try:
+        (benign / "enlace").symlink_to(other, target_is_directory=True)
+    except OSError:
+        pytest.skip("el sistema no deja crear enlaces")
+    assert _cli(tmp_path / "s2", "--benign", str(benign)) == 0
+    assert "1 subdirectorios son enlaces" in capsys.readouterr().err
+    assert _json(tmp_path / "s1") == _json(tmp_path / "s2")
+
+
+def test_nombre_no_utf8_se_dice_antes_de_evaluar(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    logs = _write(tmp_path / "b", {})
+    try:
+        (logs / os.fsdecode(b"caf\xe9.json")).write_text("[]", encoding="utf-8")
+    except (OSError, UnicodeError):
+        pytest.skip("el sistema no admite ese nombre")
+    err = _fails(tmp_path, capsys, logs, FIXTURES / "samples")
+    assert "no es UTF-8: 'caf\\udce9.json'" in err
+    assert "cargando reglas" not in err
+
+
+def test_huella_del_contenido(tmp_path: Path) -> None:
+    """Por bloques da lo mismo que de una vez; un fichero ilegible entra con una marca."""
+    big = b"x" * (2 * 1024 * 1024 + 3)
+    (tmp_path / "a.json").write_bytes(big)
+    (tmp_path / "b.json").write_bytes(b"")
+    samples = discover_samples(tmp_path, [".json"])
+    expected = hashlib.sha256(b"a.json\0" + big + b"\0b.json\0\0").hexdigest()
+    assert digest_samples(samples) == digest_files(tmp_path, [".json"]) == expected
+    (tmp_path / "b.json").unlink()
+    marked = hashlib.sha256(b"a.json\0" + big + b"\0b.json\0\1").hexdigest()
+    assert digest_samples(samples) == marked
+
+
+def test_la_huella_es_la_de_antes_de_evaluar(
+    benign: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    expected = digest_samples(discover_samples(benign, JsonEventReader().extensions))
+    real = run
+
+    def tampering(*args: Any, **kwargs: Any) -> Any:
+        result = real(*args, **kwargs)
+        (benign / "nuevo.json").write_text("[]", encoding="utf-8")
+        return result
+
+    monkeypatch.setattr(cli, "run", tampering)
+    assert _cli(tmp_path / "s", "--benign", str(benign)) == 0
+    corpus = _json(tmp_path / "s")["inputs"]["benign_corpus"]
+    assert corpus["content_digest_sha256"] == expected
