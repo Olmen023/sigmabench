@@ -5,6 +5,7 @@ Los textos vienen de informes ajenos: todos pasan por `_txt` (celda) o `_tick` (
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from collections import Counter
 from collections.abc import Iterable, Mapping
@@ -51,8 +52,13 @@ def _txt(text: object) -> str:
 
 
 def _tick(text: object) -> str:
-    """Código en línea, también dentro de una tabla. El `|` se escapa: lo exige GFM."""
-    return _code(_visible(text)).replace("|", "\\|")
+    """Código en línea, también dentro de una tabla. El `|` se escapa: lo exige GFM.
+
+    Un número impar de `\\` justo antes anularía ese escape y partiría la fila: se separa con un
+    espacio, porque dentro del código no hay otra forma de escribirlo.
+    """
+    apart = re.sub(r"(?<!\\)((?:\\\\)*\\)\|", r"\1 |", _visible(text))
+    return _code(apart).replace("|", "\\|")
 
 
 def _opt(value: object) -> str:
