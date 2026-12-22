@@ -255,3 +255,21 @@ Límites: una sola semilla y solo en Windows; los dos renombrados finales no son
 interrupción brusca puede dejar un `.report.*.tmp`; argparse repite los argumentos que recibe y el
 mensaje de éxito repite `--out`, así que una ruta personal escrita ahí sale por pantalla, no en el
 informe; con `--format md` se conserva el `report.json` de una ejecución anterior.
+
+## Fuzzing de `compare`, `navigator` y `--benign`
+
+Con dos guiones de un solo uso, sobre informes sintéticos y el de ejemplo con valores cambiados,
+borrados, repetidos o bytes rotos, y sobre directorios `--benign` con ficheros corruptos, enlaces rotos
+o en bucle y nombres raros. Se exige código 0, 2 o 3 (el 3 solo con `--fail-on-lost`), sin traza, sin
+rutas absolutas y sin dejar un informe a medias.
+
+| Objetivo | Casos | Trazas | Rutas absolutas |
+|---|---:|---:|---:|
+| `compare` y `navigator`, antes de los arreglos | 21765 | 0 | 0 |
+| `compare` y `navigator`, después | 7386 | 0 | 0 |
+| `run --benign`, después | 2429 | 0 | 0 |
+
+No encontró errores. Los que hubo salieron de dos revisiones independientes: un informe de 1 MB podía
+pedir varios GB de memoria y la huella de `--benign` cargaba cada fichero entero. Una tercera
+revisión, de esos arreglos, encontró que el primer tope no contaba la longitud de las rutas. Límites: cuatro
+semillas y un minuto escaso cada una, solo en Linux.

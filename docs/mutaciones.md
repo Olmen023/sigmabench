@@ -504,3 +504,35 @@ valida al abrir, y se eliminó. L33–L47 se pasaron sobre la versión final de 
     minúscula; pySigma rechaza infinito y NaN.
 16. **L27 (equivalente).** La parada en el punto fijo solo ahorra pasadas: si una pasada no cambia
     el texto, las siguientes tampoco.
+
+# Ronda 7: `compare`, `navigator` y `--benign` (decisiones 55, 58 y 59)
+
+Método distinto: los mutantes los genera un guion que no está en el repositorio (invierte
+comparaciones y condiciones, quita operandos, filtros y `sorted`, y suma 1 a los enteros), uno cada
+vez y en una copia. Se da el recuento y no la lista. Hubo una primera pasada, pruebas nuevas en
+`tests/test_mutacion7.py` y cuatro Markdown completos en `tests/fixtures/compare/`, y una segunda
+pasada tras corregir los hallazgos de las revisiones.
+
+| Módulo | Mutantes | Vivos en la segunda pasada | Matados después |
+|---|---:|---:|---:|
+| `compare.py` | 264 | 10 | 2 |
+| `compare_input.py` | 175 | 19 | 0 |
+| `compare_report.py` | 144 | 7 | 1 |
+| `navigator.py` | 43 | 1 | 0 |
+| `cli.py` (funciones nuevas) | 34 | 6 | 1 |
+| `report.py` (huellas y `--benign`) | 27 | 8 | 0 |
+| `metrics.py` (`compute_benign`) | 11 | 2 | 0 |
+| **Total** | **698** | **53** | **4** |
+
+Los 49 restantes, sin prueba:
+
+- **Constantes y valores por defecto:** topes de tamaño, de cruces y de longitud de un mensaje,
+  tamaño del bloque de lectura, `frozen=True` y los ceros de una regla excluida, que no se publican.
+- **Filtros de `error is None`:** un fichero con error ya llega con 0 eventos y sin disparos.
+- **`sorted` sobre algo que ya llega ordenado,** o cuyo orden casi siempre coincide.
+- **Comprobaciones redundantes** que se dejan por claridad o por defensa: el solape por carpeta y por
+  fichero, dos cuentas que ya comprueba otra condición, o cambios que siempre llegan con otro.
+- **`digest_files`** (los tres de su filtro): código anterior, con pruebas en `test_ramas.py`, que no
+  estaba entre las que ejecutó esta ronda.
+
+El tope de las detecciones cambió después de la segunda pasada: tiene prueba, pero no se ha mutado.

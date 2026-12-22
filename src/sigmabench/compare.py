@@ -416,10 +416,11 @@ def _match_rules(before: ReportData, after: ReportData) -> list[RulePair]:
         lambda r: r.rule_id,
         lambda r: r.source,
     ]
+    used_l: set[int]
+    used_r: set[int]
     for n, key in enumerate(keys):
         index_l, index_r = _unique_by(left, key), _unique_by(right, key)
-        used_l: set[int] = set()
-        used_r: set[int] = set()
+        used_l, used_r = set(), set()
         for value, i in index_l.items():
             j = index_r.get(value)
             if j is None or value is None:
@@ -436,8 +437,9 @@ def _match_rules(before: ReportData, after: ReportData) -> list[RulePair]:
     back = _first_excluded(right, left)
     pairs += [(left[i], right[j]) for i, j in gone.items()]
     pairs += [(left[i], right[j]) for j, i in back.items()]
-    left = [r for i, r in enumerate(left) if i not in gone and i not in back.values()]
-    right = [r for j, r in enumerate(right) if j not in back and j not in gone.values()]
+    used_l, used_r = {*gone, *back.values()}, {*back, *gone.values()}
+    left = [r for i, r in enumerate(left) if i not in used_l]
+    right = [r for j, r in enumerate(right) if j not in used_r]
     pairs += [(r, None) for r in left]
     pairs += [(None, r) for r in right]
     return pairs

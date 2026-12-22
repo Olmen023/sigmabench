@@ -23,9 +23,10 @@ from sigmabench.report import SIGMAHQ_URL, TOY_ENGINE
 
 # El informe real ocupa 3 MB. Más allá de este tope, leerlo costaría cerca de un GB de memoria.
 MAX_REPORT_BYTES = 64 * 1024 * 1024
-# La salida crece con muestras x etiquetas x reglas: un informe de 1 MB podía pedir varios GB. El
-# informe real ronda los 1000 cruces.
-MAX_CROSSINGS = 1_000_000
+# La salida repite la ruta por cada etiqueta de la muestra y el id por cada muestra y etiqueta: un
+# informe de 1 MB podía pedir varios GB. Se acota por lo alto, en caracteres.
+MAX_DETECTION_CHARS = 100_000_000
+_ROW_CHARS = 100  # lo que ocupa cada regla en el JSON, aparte de su id
 SCHEMA_MAJOR = "2"
 KINDS: tuple[str, ...] = ("technique", "tactic")
 # Valores declarados que muestra la comparación; los demás se ignoran.
@@ -461,14 +462,16 @@ def _detected(
     regla detecte alguna de las técnicas de esa muestra. Vale para todo el esquema 2.x.
     """
     out: dict[str, dict[LabelKey, frozenset[str]]] = {}
-    crossings = 0
+    chars = 0
     for path, s in samples.items():
+        longest = max((len(r) for r in s.fired), default=0)
         for k in s.keys:
-            if k in labels:
-                crossings += min(len(s.fired), len(labels[k].detecting_rules))
-        if crossings > MAX_CROSSINGS:
+            if k in labels and (n := min(len(s.fired), len(labels[k].detecting_rules))):
+                chars += len(path) + n * (_ROW_CHARS + longest)
+        if chars > MAX_DETECTION_CHARS:
             raise ValueError(
-                f"demasiados cruces de muestras, etiquetas y reglas (máximo {MAX_CROSSINGS})"
+                "demasiadas detecciones: muestras x etiquetas x reglas pasa de "
+                f"{MAX_DETECTION_CHARS} caracteres"
             )
         hits = {k: s.fired & labels[k].detecting_rules for k in s.keys if k in labels}
         if s.techniques:

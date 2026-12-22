@@ -539,7 +539,7 @@ muestra a muestra, están en `resultados/2026-12-22-cambios.md`.
 - **Causa** de un cambio: `muestra` (solo está en un informe), `etiqueta`, `error` o `disparo`.
 - **Simetría.** Invertir el orden intercambia antes y después, y ganancias y pérdidas. De una regla
   que está en los dos se citan la ruta y la atribución del segundo, y también su ID si antes no tenía.
-- **Entrada no confiable.** Tope de 64 MiB y de un millón de cruces de muestras, etiquetas y reglas; se rechazan las claves repetidas, `NaN`, el JSON muy
+- **Entrada no confiable.** Tope de 64 MiB y de 100 millones de caracteres en las detecciones; se rechazan las claves repetidas, `NaN`, el JSON muy
   anidado, los tipos inesperados, las etiquetas y enlaces con otro formato y los informes cuyas
   cifras no salen de sus propias listas. Lo que no se usa se ignora.
 

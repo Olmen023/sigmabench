@@ -468,3 +468,16 @@ def test_la_huella_es_la_de_antes_de_evaluar(
     assert _cli(tmp_path / "s", "--benign", str(benign)) == 0
     corpus = _json(tmp_path / "s")["inputs"]["benign_corpus"]
     assert corpus["content_digest_sha256"] == expected
+
+
+def test_solo_un_subdirectorio_enlazado_dice_por_que_no_hay_ficheros(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    other = _write(tmp_path / "otro", {"c.json": [{"EventID": 1}]})
+    logs = _write(tmp_path / "b", {})
+    try:
+        (logs / "enlace").symlink_to(other, target_is_directory=True)
+    except OSError:
+        pytest.skip("el sistema no deja crear enlaces")
+    err = _fails(tmp_path, capsys, logs)
+    assert "1 subdirectorios son enlaces" in err and "no hay ningún fichero" in err

@@ -206,6 +206,12 @@ def _benign_samples(benign: Path, samples: Path, reader: EventReader) -> list[Sa
         raise ValueError(
             "--benign y --samples se solapan (el mismo directorio o fichero, o uno dentro del otro)"
         )
+    linked = sum(p.is_symlink() and p.is_dir() for p in benign.resolve().rglob("*"))
+    if linked:
+        print(
+            f"aviso: --benign: {linked} subdirectorios son enlaces y no se recorren",
+            file=sys.stderr,
+        )
     if not found:
         raise ValueError(
             f"--benign: no hay ningún fichero del lector {reader.name} "
@@ -218,12 +224,6 @@ def _benign_samples(benign: Path, samples: Path, reader: EventReader) -> list[Sa
             raise ValueError(
                 f"--benign: nombre de fichero que no es UTF-8: {ascii(s.path.name)}"
             ) from None
-    linked = sum(p.is_symlink() and p.is_dir() for p in benign.resolve().rglob("*"))
-    if linked:
-        print(
-            f"aviso: --benign: {linked} subdirectorios son enlaces y no se recorren",
-            file=sys.stderr,
-        )
     # Las etiquetas que daría la ruta no tienen sentido aquí.
     return [Sample(s.rel_path, s.path, frozenset(), frozenset()) for s in found]
 

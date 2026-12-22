@@ -751,14 +751,14 @@ def test_lee_los_ids_y_las_tecnicas_que_run_acepta(comparer: Comparer) -> None:
 def test_informe_pequeno_con_salida_enorme_es_entrada_no_valida(
     write: Write, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Muestras x etiquetas x reglas: 27 cruces con un tope de 26, y justo en el tope vale."""
+    """9 pares de muestra y etiqueta, con la ruta (6) y 3 reglas (100 + 2 cada una)."""
     ids = ["r1", "r2", "r3"]
     labels = ["discovery", "execution", "persistence"]
     data = report(dict.fromkeys(ids, labels), {f"{n}.evtx": (labels, ids) for n in range(3)})
     path = str(write(data))
-    monkeypatch.setattr("sigmabench.compare_input.MAX_CROSSINGS", 27)
+    monkeypatch.setattr("sigmabench.compare_input.MAX_DETECTION_CHARS", 9 * (6 + 3 * 102))
     assert main(["compare", path, path]) == 0
-    monkeypatch.setattr("sigmabench.compare_input.MAX_CROSSINGS", 26)
+    monkeypatch.setattr("sigmabench.compare_input.MAX_DETECTION_CHARS", 9 * (6 + 3 * 102) - 1)
     capsys.readouterr()
     assert main(["compare", path, path]) == 2
-    assert "demasiados cruces" in capsys.readouterr().err
+    assert "demasiadas detecciones" in capsys.readouterr().err

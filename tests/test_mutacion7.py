@@ -393,3 +393,49 @@ def test_markdown_de_benignos_sin_autor_y_con_errores(tmp_path: Path) -> None:
         section = to_markdown(data).split("Ficheros con error:")[0]
         rows = [x for x in section.splitlines() if x.startswith(f"| `{hit['rule_id']}` |")]
         assert rows[-1].split(" | ")[2] == cell
+
+
+def test_regla_sin_puntuar_que_cambia_de_muestra(cmp: Compare) -> None:
+    """Mismas cifras y ningún acierto: solo lo dicen las muestras en las que dispara."""
+    before = report({"r1": []}, {"a.evtx": ([], ["r1"]), "b.evtx": ([], [])})
+    after = report({"r1": []}, {"a.evtx": ([], []), "b.evtx": ([], ["r1"])}, **OTHER_RULES)
+    (row,) = cmp(before, after)["rules"]["changed"]
+    assert (row["samples_gained"], row["samples_lost"]) == (["b.evtx"], ["a.evtx"])
+
+
+def test_regla_que_solo_cambia_de_cifras(cmp: Compare) -> None:
+    """La muestra pierde la etiqueta: el mismo disparo pasa de fuera de etiqueta a sin puntuar."""
+    rules: Json = {"r1": ["execution"]}
+    out = cmp(
+        report(rules, {"a.evtx": (["discovery"], ["r1"])}), report(rules, {"a.evtx": ([], ["r1"])})
+    )
+    (row,) = out["rules"]["changed"]
+    assert row["counts"]["before"]["off_target"] == row["counts"]["after"]["unscored"] == 1
+    assert row["samples_gained"] == row["samples_lost"] == []
+
+
+def test_regla_nueva_sin_disparos_lleva_autor_y_enlace(cmp: Compare) -> None:
+    text = comparison_markdown(cmp(report({}, {}), report({"r1": []}, {}, **OTHER_RULES)))
+    assert "| `r1` | Título r1 | Autor r1 |" in text
+
+
+def test_un_fichero_enlazado_no_es_un_subdirectorio(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fixtures = Path(__file__).parent / "fixtures"
+    logs = tmp_path / "b"
+    logs.mkdir()
+    (tmp_path / "x.json").write_text("[]", encoding="utf-8")
+    try:
+        (logs / "x.json").symlink_to(tmp_path / "x.json")
+    except OSError:
+        pytest.skip("el sistema no deja crear enlaces")
+    argv = ["run", "--rules", str(fixtures / "rules"), "--samples", str(fixtures / "samples")]
+    assert main([*argv, "--benign", str(logs), "--out", str(tmp_path / "s")]) == 0
+    assert "son enlaces" not in capsys.readouterr().err
+
+
+def test_capa_rechaza_una_tecnica_con_cifras_unicode(tmp_path: Path) -> None:
+    data = _load(tmp_path, report({}, {"a.evtx": (["T１０５９"], [])}))
+    with pytest.raises(ValueError, match="no es un ID de ATT&CK"):
+        navigator_layer(data)

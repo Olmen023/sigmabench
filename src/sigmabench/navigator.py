@@ -38,6 +38,9 @@ def navigator_layer(report: ReportData, attack_version: str | None = None) -> di
             "el informe no tiene ninguna muestra etiquetada por técnica: no hay nada que pintar "
             "(una capa vacía parecería «nada cubierto»; hace falta un fichero de etiquetas)"
         )
+    strange = [label for label, _ in rows if not label.isascii()]
+    if strange:  # `labeling` acepta cifras Unicode en las rutas; ATT&CK no las tiene
+        raise ValueError(f"técnica que no es un ID de ATT&CK: {ascii(strange[0])}")
     techniques = []
     for label, row in rows:
         read = row.samples - row.samples_errored

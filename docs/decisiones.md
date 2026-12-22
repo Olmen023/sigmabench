@@ -634,8 +634,8 @@ revisión Opus.**
       forma del de `run` es entrada no válida.
     - Si cambian las reglas y nada más, la conclusión es `sin_efecto`, no `sin_cambios`. Una regla
       también sale como cambiada si solo cambian sus etiquetas o las muestras en las que acierta.
-    - Tope de un millón de cruces de muestras, etiquetas y reglas: la salida crece con ellos y un
-      informe de 1 MB podía pedir varios GB. El informe real ronda los mil.
+    - Tope de 100 millones de caracteres en las detecciones (muestras x etiquetas x reglas, con sus
+      rutas e ids): la salida crece con ellas y un informe de 1 MB podía pedir varios GB.
     - Contrastada con `docs/resultados/2026-12-22-cambios.md`, escrito antes a mano: coinciden todas
       las cifras y muestras (`tests/test_compare.py`).
 
