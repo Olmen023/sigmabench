@@ -41,7 +41,7 @@ CONCLUSIONS: dict[str, str] = {
         "No se puede concluir mejora ni empeoramiento: los informes no son comparables. Las "
         "diferencias se listan, pero no se pueden atribuir solo a las reglas."
     ),
-    "sin_cambios": "Los resultados son iguales.",
+    "sin_cambios": "No cambia ninguna detección, ningún disparo ni ninguna regla.",
     "misma_deteccion": "Ninguna muestra gana ni pierde detección, aunque hay otros cambios.",
     "solo_ganancias": "Hay muestras que pasan a detectarse y ninguna deja de detectarse.",
     "solo_perdidas": "Hay muestras que dejan de detectarse y ninguna pasa a detectarse.",
@@ -55,6 +55,10 @@ COMPARE_LIMITATIONS: tuple[str, ...] = (
     "o perder una detección no mide la cobertura general de la técnica o de la táctica.",
     "Los informes solo registran la huella de las rutas de las muestras, no la de su contenido: "
     "un fichero modificado que dé el mismo número de eventos no se nota.",
+    "Que los dos informes digan la misma versión de sigmabench no garantiza que los hiciera el "
+    "mismo código: puede haber cambiado entre dos versiones publicadas.",
+    "No se comparan el número de eventos de cada disparo, las variantes de pipeline ni los datos "
+    "descriptivos de las reglas (título, status, level).",
     "Una comparación con un informe provisional es provisional.",
     "Las cifras salen de los dos informes, cuya coherencia interna se comprueba; no se vuelve a "
     "evaluar ninguna regla.",

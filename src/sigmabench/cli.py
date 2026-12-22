@@ -9,6 +9,7 @@ import platform
 import re
 import sys
 import uuid
+from collections import Counter
 from collections.abc import Callable, Sequence
 from importlib import metadata
 from pathlib import Path
@@ -340,6 +341,11 @@ def _emit(args: argparse.Namespace, stem: str, text_json: str, text_md: str) -> 
         sys.stdout.write(text_md if args.format == "md" else text_json)
 
 
+def _lost_causes(result: dict[str, Any]) -> set[tuple[str, str]]:
+    """(muestra, causa) de cada detección perdida: la causa es la misma en todas sus etiquetas."""
+    return {(e["path"], e["cause"]) for row in result["labels"] for e in row["lost"]}
+
+
 def _cmd_compare(args: argparse.Namespace) -> int:
     result = compare_reports(load_report(args.before), load_report(args.after))
     for w in result["warnings"]:
@@ -347,7 +353,14 @@ def _cmd_compare(args: argparse.Namespace) -> int:
     _emit(args, "compare", to_json(result), comparison_markdown(result))
     lost = len(result["samples"]["detection_lost"])
     if args.fail_on_lost and lost:
-        print(f"fallo: {lost} muestras dejan de detectarse", file=sys.stderr)
+        causes = Counter(
+            cause for p, cause in _lost_causes(result) if p in result["samples"]["detection_lost"]
+        )
+        detail = ", ".join(f"{name}: {n}" for name, n in sorted(causes.items()))
+        note = "" if result["comparable"] else "; los informes no son comparables"
+        print(
+            f"fallo: {lost} muestras dejan de detectarse (causa: {detail}){note}", file=sys.stderr
+        )
         return EXIT_LOST
     return 0
 

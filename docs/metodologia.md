@@ -156,6 +156,13 @@ el resultado con la evaluación sin prefiltro [D24].
 - Las versiones de las dependencias quedan fijadas en `uv.lock`, con el corte
   `exclude-newer = 2026-12-05` de `pyproject.toml` (`evtx` 0.15.0, `pysigma` 2.3.0) y se registran en `inputs.versions` [D14, D21].
 
+## Comparar dos informes
+
+`sigmabench compare` solo da una conclusión si lo único que cambia son las reglas. Si cambia algo más
+(etiquetas, muestras, motor, lector, versiones o esquema), lista las diferencias y dice que no se
+puede concluir mejora ni empeoramiento [D55]. Un cambio en `off_target` no es un cambio en falsos
+positivos [P4], y con un informe provisional la comparación es provisional [D21, D55].
+
 ## Atribución y correos
 
 - Toda regla citada en el informe lleva su `author` y, si se declara `rules_commit` en

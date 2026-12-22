@@ -574,11 +574,23 @@ def test_cli_fail_on_lost(capsys: pytest.CaptureFixture[str], write: Write) -> N
     assert EXIT_LOST not in (0, 1, 2)
     assert main(["compare", str(b), str(a), "--fail-on-lost"]) == EXIT_LOST
     captured = capsys.readouterr()
-    assert captured.err.splitlines()[-1] == "fallo: 1 muestras dejan de detectarse"
+    assert (
+        captured.err.splitlines()[-1] == "fallo: 1 muestras dejan de detectarse (causa: disparo: 1)"
+    )
     assert json.loads(captured.out)["conclusion"]["code"] == "solo_perdidas"  # se escribe igual
     assert main(["compare", str(b), str(a)]) == 0
     assert main(["compare", str(a), str(b), "--fail-on-lost"]) == 0
     assert main(["compare", str(a), str(a), "--fail-on-lost"]) == 0
+
+
+def test_cli_fail_on_lost_dice_la_causa_y_si_no_son_comparables(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["compare", str(OLD), str(NEW), "--fail-on-lost"]) == EXIT_LOST
+    assert capsys.readouterr().err.splitlines()[-1] == (
+        "fallo: 1 muestras dejan de detectarse (causa: etiqueta: 1); "
+        "los informes no son comparables"
+    )
 
 
 # --- Entradas no confiables -------------------------------------------------------------------

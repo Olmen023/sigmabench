@@ -607,6 +607,44 @@ revisión Opus.**
       v6.8.0).
     - El README declara los límites conocidos.
 
+55. **`sigmabench compare <antes.json> <despues.json>` (pedida por el mantenedor; los detalles los
+    decidió el agente que la programó y están pendientes de que él los confirme).**
+    - **Un solo formato propio**, `sigmabench-compare/1`, en JSON y Markdown. El informe de `run` no
+      cambia. Se escribe en `compare.json` y `compare.md`.
+    - **Detección por muestra sin las etiquetas de las reglas.** Se deduce de
+      `labels[].detecting_rules` y `samples[].fired_rules`, así que sirve para todo el esquema 2.x y
+      no solo desde la 2.2. Se comprueba que cada informe sea coherente consigo mismo (recuentos por
+      etiqueta, aciertos y disparos por regla); si no lo es, no se compara (salida 2).
+    - **Comparable** es que solo cambien las reglas. Cualquier otra diferencia (esquema, versión de
+      sigmabench, motor, lector, versiones, muestras, lectura de las muestras, etiquetas o
+      equivalencias) se avisa arriba del informe y en stderr, y la conclusión pasa a ser
+      `no_concluyente`. También si todo consta igual y los resultados cambian: el código cambió sin
+      cambiar de versión, o el contenido de las muestras.
+    - **Una muestra deja de detectarse** si estaba detectada y ya no lo está con ninguna etiqueta
+      (también si ya no está en el informe), o si deja de estarlo en una etiqueta que conserva. Si
+      cambia de etiqueta y sigue detectada, no cuenta.
+    - **`--fail-on-lost` sale con código 3** en ese caso. El 2 es «entrada no válida» y el 1 es lo que
+      da Python con un fallo interno. El mensaje dice la causa. Que los informes no sean comparables
+      avisa, pero no cambia el código: un 0 con ese aviso no significa que no haya regresión.
+    - **Límite señalado por el asesor:** los dos informes publicados dicen `0.1.0` aunque el código
+      cambió. Si además cambian las reglas, `compare` no puede notarlo. Se declara en cada
+      comparación; evitarlo pide subir la versión en cada cambio de comportamiento.
+    - **Reglas:** se emparejan por id; las excluidas sin id propio, por ruta. Misma ruta con otro id
+      es otra regla. Toda regla citada lleva autor y enlace (decisión 31); un enlace que no tenga la
+      forma del de `run` es entrada no válida.
+    - Contrastada con `docs/resultados/2026-12-22-cambios.md`, escrito antes a mano: coinciden todas
+      las cifras y muestras (`tests/test_compare.py`).
+
+56. **El repositorio ya es público (2026-12-22) y el CI pasa a Node 24.** La decisión 54 se escribió
+    antes de publicar y se deja como estaba. No hay ninguna versión publicada.
+    - `actions/checkout` v6.1.0 y `astral-sh/setup-uv` v8.3.2 sustituyen a las de la decisión 54, que
+      usaban Node 20. Los hashes se comprobaron con `git ls-remote` contra las etiquetas de cada
+      repositorio oficial, y el `action.yml` de cada commit declara `node24`.
+    - No se eligieron las más nuevas (v7.0.1 y v10.4.2): se busca salir de Node 20 con el menor salto,
+      en versiones con meses de uso. La v8.3.2 trae además la suma de comprobación de uv 0.11.6, la
+      versión fijada.
+    - El workflow solo se ejecuta en `main` y en los PR, así que en la rama no se ha probado.
+
 ## Dudas abiertas
 
 - `dns-server-analytic`: pySigma usa `Microsoft-Windows-DNS-Server/Analytical` y Windows Server

@@ -76,6 +76,33 @@ With `rules_commit`, every rule cited in the report links to its file in the Sig
 at that commit; without it, only the relative path is given. Per-technique metrics need a sidecar
 labels file (`--labels <name>.labels.json`); see [labels/](labels/README.md).
 
+## Comparing two reports
+
+`compare` says what changed between two `report.json` files, for example after moving to another
+SigmaHQ release:
+
+```
+uv run sigmabench compare before.json after.json --format md
+uv run sigmabench compare before.json after.json --out <out-dir> --fail-on-lost
+```
+
+It lists the samples that become detected or stop being detected, per tactic and per technique; the
+rules whose hits or `off_target` change; and the rules added, removed, or moved between evaluated and
+excluded, with the reason. `--out` writes `compare.json` and `compare.md`; the output is
+deterministic, like `run`.
+
+- Only a change of rules makes two reports comparable. If the schema, sigmabench version, engine,
+  reader, dependency versions, samples or labels differ, the output starts with a **NO COMPARABLES**
+  warning (also on standard error) and draws no conclusion.
+- A comparison with a provisional report is provisional, and a change in `off_target` is not a change
+  in false positives.
+- `--fail-on-lost` exits with code 3 if any sample stops being detected, for use in CI. Invalid
+  input exits with code 2. Reports that are not comparable do not change the exit code
+  by themselves, so exit code 0 with that warning does not mean "no regression".
+
+With the two provisional reports in [docs/resultados/](docs/resultados/), 4 samples become detected
+and 1 stops being detected, and the result is "not comparable" because 3 samples changed label.
+
 ## What it measures and what it does not
 
 - Detection per technique and per tactic, on labelled attack samples only.
@@ -134,7 +161,7 @@ sigmabench parses untrusted input: EVTX files (through the `evtx` Rust parser) a
 rules (through pySigma and `yaml.safe_load`). Samples are only parsed, never executed. Even so,
 run it on data you obtained from a source you trust, preferably in an isolated environment, and
 treat malware sample collections as hostile. Report security problems privately (GitHub private
-vulnerability reporting, once the repository is public), not in a public issue.
+vulnerability reporting), not in a public issue.
 
 Robustness against hostile input is audited in [docs/robustez.md](docs/robustez.md): the
 tool's own regexes, wildcard matching and readers run in linear time, and deeply nested input is

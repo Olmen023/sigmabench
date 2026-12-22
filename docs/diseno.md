@@ -40,7 +40,10 @@ muestras + etiquetas -> [lector] -> eventos (dicts) -> [motor] -> reglas dispara
 | `runner.py` | Aplica lector y motor a cada muestra; un fichero ilegible queda con `error` y no aborta. Recoge registros saltados y disparos por variante; avisa del progreso. | ninguna |
 | `metrics.py` | Calcula las métricas por etiqueta y por regla, el desglose por origen/status/level y los registros saltados. | ninguna |
 | `report.py` | Construye el informe (dict), lo serializa a JSON y a Markdown; huellas SHA-256; atribución. | ninguna |
-| `cli.py` | `sigmabench run` y `sigmabench labels` (argparse); `--inputs-meta`; versiones. | ninguna directa (importa los adaptadores) |
+| `compare_input.py` | Lee y valida un `report.json` ajeno para `compare` (decisión 55). | ninguna |
+| `compare.py` | Compara dos informes ya validados: detecciones, reglas, avisos y conclusión. | ninguna |
+| `compare_report.py` | Markdown de la comparación. | ninguna |
+| `cli.py` | `sigmabench run`, `sigmabench labels` y `sigmabench compare` (argparse); `--inputs-meta`; versiones. | ninguna directa (importa los adaptadores) |
 | `toy.py` | Evaluador de juguete y lector JSON, solo para pruebas. No es Sigma. | ninguna |
 | `sigma_eval.py` | Compila condiciones del AST de pySigma a predicados (decisión 19). | `pysigma` |
 | `pysigma_engine.py` | Motor `pysigma-ast`: carga, exclusiones con motivo, variantes A/B, fallos por variante y prefiltro (decisiones 18, 20, 24, 28 y 29). | `pysigma`, pipelines |
@@ -56,6 +59,7 @@ sigmabench run --rules <reglas> --samples <conjunto> [--labels <algo>.labels.jso
     [--engine toy|pysigma-ast] [--reader json|evtx] [--inputs-meta <meta.json>] \
     [--out <dir>] [--format json|md|both]
 sigmabench labels --samples <conjunto> [--labels <algo>.labels.json] [--reader json|evtx]
+sigmabench compare <antes.json> <despues.json> [--out <dir>] [--format json|md|both] [--fail-on-lost]
 ```
 
 - Por defecto, `--engine toy`, `--reader json` y `--format both`. Con `--out` se escriben
@@ -63,9 +67,11 @@ sigmabench labels --samples <conjunto> [--labels <algo>.labels.json] [--reader j
   `informe escrito en <dir>`. Sin `--out` el informe va a stdout: el Markdown con `--format md` y
   el JSON en otro caso (también con `both`).
 - `labels` lista cada muestra con sus etiquetas deducidas (`ruta<TAB>etiquetas`).
-- Códigos de salida: 0 si termina; 2 si falta una dependencia opcional (`falta sigma`/`falta
+- `compare` se describe en «Comparación de dos informes».
+- Códigos de salida: 0 si termina; 3 si `compare --fail-on-lost` encuentra muestras que dejan de
+  detectarse; 2 si falta una dependencia opcional (`falta sigma`/`falta
   evtx`), si una entrada no es válida (directorio inexistente, sidecar, `--inputs-meta`, regla de
-  juguete o `--rules` que no es la raíz de la release con `rules_commit`: `OSError`, `ValueError`
+  juguete, un informe de `compare` o `--rules` que no es la raíz de la release con `rules_commit`: `OSError`, `ValueError`
   o `KeyError`, con un mensaje sin rutas absolutas) o si los argumentos no son válidos
   (argparse). Una muestra ilegible no cambia el código: queda con `error` en el informe.
 
@@ -490,6 +496,33 @@ decisión 21 (motor `pysigma-ast`, lector `evtx`, solo por táctica y sin sideca
 resultado oficial y el README no lo cita como tal. Sustituye como vigente al del 2026-12-19; las diferencias,
 muestra a muestra, están en `resultados/2026-12-22-cambios.md`.
 
+## Comparación de dos informes (decisión 55)
+
+`compare` lee dos `report.json` de cualquier esquema 2.x y escribe un JSON con
+`"format": "sigmabench-compare/1"` y su Markdown. No evalúa nada: todo sale de los dos informes.
+
+| Clave | Contenido |
+|---|---|
+| `comparable`, `warnings` | Si solo cambian las reglas, y si no, qué más cambia: `esquema`, `herramienta`, `motor`, `lector`, `versiones`, `muestras`, `conjunto`, `lectura`, `etiquetas`, `equivalencias` o `sin_explicar`, con el valor de cada lado |
+| `conclusion` | `no_concluyente` si hay algún aviso; si no, `sin_cambios`, `misma_deteccion`, `solo_ganancias`, `solo_perdidas` o `mixta` |
+| `provisional` | Si lo es cualquiera de los dos |
+| `inputs`, `totals` | Entradas y recuentos de cada informe; `rules_changed`: si cambia la huella de las reglas |
+| `labels` | Solo las etiquetas que cambian: cifras de antes y después, y muestras `gained` y `lost`, con la causa y las reglas que las detectan |
+| `samples` | `detection_gained` y `detection_lost`; muestras añadidas, retiradas, con otra etiqueta o leídas de otra forma; disparos que cambian |
+| `rules` | `added`, `removed`, `became_excluded`, `became_evaluated`, `exclusion_reason_changed` y `changed` (cifras y muestras); de las oportunidades fuera de etiqueta, solo un resumen |
+| `rules_cited`, `limitations` | Autor, título, ruta y enlace de cada regla citada; límites y licencia |
+
+- **Detección de una muestra.** Una regla detecta la etiqueta L en una muestra que la lleva si dispara
+  en ella y está en `detecting_rules` de L; si la muestra tiene técnicas, para una táctica se exige
+  además que esté en `detecting_rules` de alguna de esas técnicas. Da lo mismo que `metrics.py`, sin
+  necesitar las etiquetas de la regla, que faltan antes del esquema 2.2.
+- **Causa** de un cambio: `muestra` (solo está en un informe), `etiqueta`, `error` o `disparo`.
+- **Simetría.** Invertir el orden intercambia antes y después, y ganancias y pérdidas. De una regla
+  que está en los dos se cita la atribución del segundo.
+- **Entrada no confiable.** Tope de 64 MiB; se rechazan las claves repetidas, `NaN`, el JSON muy
+  anidado, los tipos inesperados, las etiquetas y enlaces con otro formato y los informes cuyas
+  cifras no salen de sus propias listas. Lo que no se usa se ignora.
+
 ## Reproducibilidad
 
 Mismo conjunto + mismas reglas + mismas etiquetas + misma versión de motor y lector => mismo
@@ -505,5 +538,4 @@ en dos subprocesos) y la forma de la ruta de `--rules`/`--samples` (relativa, ab
 
 ## Fuera de alcance de este tramo
 
-Congelación del sidecar de técnicas, corpus benigno, comparación entre ejecuciones y publicación
-(el CI de `.github/workflows/ci.yml` existe, pero sus acciones aún no están fijadas por SHA).
+Congelación del sidecar de técnicas y corpus benigno.
