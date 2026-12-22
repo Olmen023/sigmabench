@@ -35,6 +35,7 @@ from sigmabench.labeling import (
 from sigmabench.metrics import compute
 from sigmabench.models import Sample
 from sigmabench.report import (
+    BenignCorpus,
     build_report,
     check_rules_root,
     digest_files,
@@ -131,6 +132,11 @@ def _parser() -> argparse.ArgumentParser:
     r.add_argument("--engine", choices=sorted(ENGINES), default="toy")
     r.add_argument("--reader", choices=sorted(READERS), default="json")
     r.add_argument(
+        "--benign",
+        type=Path,
+        help="directorio de registros que declaras benignos: cuenta qué reglas saltan en ellos",
+    )
+    r.add_argument(
         "--inputs-meta",
         type=Path,
         help=(
@@ -162,6 +168,40 @@ def _parser() -> argparse.ArgumentParser:
 def _require_dir(path: Path) -> None:
     if not path.is_dir():
         raise OSError(f"no es un directorio: {path.name}")
+
+
+def _inside(path: Path, root: Path) -> bool:
+    """¿`path` es `root` o está dentro? Resuelve enlaces y compara ficheros, no texto."""
+    real = path.resolve()
+    return any(p.samefile(root) for p in (real, *real.parents))
+
+
+def _benign_samples(benign: Path, samples: Path, reader: EventReader) -> list[Sample]:
+    """Ficheros de `--benign`, sin etiquetas; ValueError si no hay o se solapan con `--samples`."""
+    if not benign.is_dir():
+        raise OSError(f"--benign: no es un directorio: {benign.name}")
+    found = discover_samples(benign, reader.extensions)
+    # También fichero a fichero: un enlace dentro de un directorio puede apuntar al otro.
+    if (
+        _inside(benign, samples)
+        or _inside(samples, benign)
+        or any(_inside(s.path, samples) for s in found)
+        or any(_inside(s.path, benign) for s in discover_samples(samples, reader.extensions))
+    ):
+        raise ValueError(
+            "--benign y --samples se solapan (el mismo directorio o fichero, o uno dentro del otro)"
+        )
+    if not found:
+        raise ValueError(
+            f"--benign: no hay ningún fichero del lector {reader.name} "
+            f"({', '.join(reader.extensions)})"
+        )
+    # Las etiquetas que daría la ruta no tienen sentido aquí.
+    return [Sample(s.rel_path, s.path, frozenset(), frozenset()) for s in found]
+
+
+def _benign_progress(n: int, total: int, sample: Sample) -> None:
+    print(f"[benigno {n}/{total}] {sample.rel_path}", file=sys.stderr, flush=True)
 
 
 def _warn_missing(samples: list[Sample], sidecar: Sidecar | None) -> None:
@@ -290,6 +330,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
     reader = READERS[args.reader]()
     _require_dir(args.rules)
     _require_dir(args.samples)
+    benign_files = (
+        None if args.benign is None else _benign_samples(args.benign, args.samples, reader)
+    )
     sidecar = load_sidecar(args.labels) if args.labels else None
     meta = load_inputs_meta(args.inputs_meta) if args.inputs_meta else None
     _check_meta_vs_sidecar(meta, sidecar)
@@ -308,6 +351,13 @@ def _cmd_run(args: argparse.Namespace) -> int:
     samples = discover_samples(args.samples, reader.extensions, sidecar)
     _warn_missing(samples, sidecar)
     result = run(engine, reader, rules, samples, progress=_progress)
+    benign = None
+    if benign_files is not None:  # después de las muestras, con el mismo motor y lector
+        benign = BenignCorpus(
+            run(engine, reader, rules, benign_files, progress=_benign_progress),
+            files_digest=digest_names(s.rel_path for s in benign_files),
+            content_digest=digest_files(args.benign, reader.extensions, mark_unreadable=True),
+        )
     failures = engine if isinstance(engine, ReportsVariantFailures) else None
     report = build_report(
         result,
@@ -322,6 +372,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         declared_meta=meta,
         variant_a_failed=failures.variant_a_failed if failures else None,
         variant_b_failed=failures.variant_b_failed if failures else None,
+        benign=benign,
     )
     _emit(args, "report", to_json(report), to_markdown(report))
     return 0

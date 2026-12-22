@@ -49,7 +49,7 @@ CONCLUSIONS: dict[str, str] = {
 }
 
 COMPARE_LIMITATIONS: tuple[str, ...] = (
-    "off_target no es una tasa de falsos positivos: no hay corpus benigno. Que suba o baje solo "
+    "off_target no es una tasa de falsos positivos: las muestras son ataques. Que suba o baje solo "
     "indica más o menos ruido o solapamiento, no que las reglas sean peores o mejores.",
     "'Detectada' solo dice que alguna regla con la etiqueta correcta dispara en la muestra; ganar "
     "o perder una detección no mide la cobertura general de la técnica o de la táctica.",
@@ -57,8 +57,8 @@ COMPARE_LIMITATIONS: tuple[str, ...] = (
     "un fichero modificado que dé el mismo número de eventos no se nota.",
     "Que los dos informes digan la misma versión de sigmabench no garantiza que los hiciera el "
     "mismo código: puede haber cambiado entre dos versiones publicadas.",
-    "No se comparan el número de eventos de cada disparo, las variantes de pipeline ni los datos "
-    "descriptivos de las reglas (título, status, level).",
+    "No se comparan el número de eventos de cada disparo, las variantes de pipeline, los datos "
+    "descriptivos de las reglas (título, status, level) ni los disparos en registros benignos.",
     "Una comparación con un informe provisional es provisional.",
     "Las cifras salen de los dos informes, cuya coherencia interna se comprueba; no se vuelve a "
     "evaluar ninguna regla.",
