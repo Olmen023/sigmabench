@@ -506,6 +506,27 @@ revisión Opus.**
       repetidas, igual que el fichero de etiquetas.
     - Campaña, errores y límites en `docs/robustez.md`.
 
+48. **Tramo 15: contraste con un segundo evaluador.** Otra implementación de Sigma, sin pySigma, cuya
+    primera versión se escribió sin leer `sigma_eval.py` ni sus pruebas. Tras alinearla, las dos
+    coinciden en todo lo comparado, sin aplicar pipelines en ninguna: 83,6 millones de pares
+    regla-evento con las reglas de Windows y los eventos reales (1128 disparos; 1,28 millones de
+    evaluaciones distintas, ponderadas por repetición) y 503 537 pares sintéticos.
+    - **Alcance de la independencia.** Antes de las cifras finales se alineó en seis puntos, dos de
+      ellos con la decisión 19; el plegado de «İ» y de la sigma final se conocía por el encargo;
+      `windash` y `base64offset` se escribieron conociendo pySigma; y los eventos sintéticos los
+      genera el segundo evaluador, así que heredan su interpretación.
+    - **Error arreglado.** Lo encontró una sonda escrita a mano, no el contraste: un booleano del
+      evento se comparaba como `True` y no como `true`, que es como lo escribe Windows. Afecta a
+      `cased` y a `re`; ninguna regla actual cambia de resultado.
+    - **Se dejan como están:** `lt`/`gt` con enteros en texto mayores que 2^53 se comparan redondeados
+      (con un entero nativo solo se redondea el límite), porque pySigma ya redondea el límite de la regla (hacer exacto solo el lado del evento rompe
+      la igualdad); `cidr` ignora los espacios alrededor de la dirección; una red IPv4 no casa con
+      una IPv4 mapeada en IPv6 (`::ffff:10.0.0.1`); y `lt`/`gt` aceptan los textos que Python lee
+      como número (`1_0`).
+    - **Límites.** Los pares con eventos reales son el 88 % del total (tope por regla), y el 81 % de
+      las condiciones nunca se cumple en ellos. Sin contrastar: keywords, `neq`, `fieldref` con
+      `cased`, los modificadores de fecha y los pipelines.
+
 ## Dudas abiertas
 
 - El autor de los commits locales lleva un correo personal: hay que decidir antes del primer push

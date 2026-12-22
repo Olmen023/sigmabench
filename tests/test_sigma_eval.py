@@ -86,6 +86,11 @@ CASES: list[tuple[str, dict[str, Any], Event, bool]] = [
     ("i-sin-punto-no-es-i", {"F": "a*ı"}, {"F": "aI"}, False),
     # cased
     ("cased-si", {"F|cased": "Abc"}, {"F": "Abc"}, True),
+    # Un booleano del evento se compara como lo escribe Windows en el XML: `true`, no `True`.
+    ("booleano-evento-cased", {"F|cased": "true"}, {"F": True}, True),
+    ("booleano-evento-re", {"F|re": "^false$"}, {"F": [False]}, True),
+    # pySigma redondea a float un límite mayor que 2^53: el evento se redondea igual (decisión 48).
+    ("gte-entero-enorme-igual", {"N|gte": 2**64 - 1}, {"N": str(2**64 - 1)}, True),
     ("cased-no", {"F|cased": "Abc"}, {"F": "abc"}, False),
     ("cased-contains-no", {"F|cased|contains": "ABC"}, {"F": "xabcx"}, False),
     # Vía rápida de prefijo/sufijo: con `cased` no se pliegan mayúsculas (ni regla ni evento).

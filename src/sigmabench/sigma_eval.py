@@ -81,6 +81,8 @@ class Unsupported(Exception):
 
 
 def _text(value: Any) -> str:
+    if isinstance(value, bool):  # como en el XML de Windows, no el «True» de Python
+        return "true" if value else "false"
     return "" if value is None else str(value)
 
 
