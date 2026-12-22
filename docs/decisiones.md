@@ -222,7 +222,7 @@
     DRL 1.1 la completa el enlace fijado por commit, que lleva al campo íntegro en SigmaHQ.
     En r2026-07-01 había 3 reglas afectadas. Una prueba impide que los informes de `docs/`
     lleven correos; los nombres de fichero `.evtx` del conjunto no cuentan. El historial no
-    tenía correos de terceros: en `56f1810` el informe aún no llevaba `author`.
+    tenía correos de terceros: la primera versión del informe aún no llevaba `author`.
 35. **Menores de la revisión Opus del tramo 3.**
     - Con `rules_commit` y un motor real, `--rules` tiene que ser la raíz de la release: rutas que
       empiezan por `rules/` o `rules-*/`, pero no por `rules*/rules*/`. Si no, salida 2.
@@ -332,7 +332,7 @@ revisión Opus.**
   hacer la ronda 5 sobre `toy.py`; pasar ruff, mypy y pytest; revisión Opus y commit definitivo.
 
 **Retomado el 2026-12-21 (13:48–14:30, un solo subagente):**
-- **`clean_author`: error real confirmado.** En la versión de `d439ad4`,
+- **`clean_author`: error real confirmado.** En la versión de `f454102`,
   `x@<persona@ejemplo.org>ejemplo.org` daba `x@ejemplo.org`, es decir, dejaba un correo en el
   informe. Hay dos casos nuevos en `tests/test_integracion.py` que fallan con la versión
   anterior y pasan con la nueva.
@@ -394,7 +394,7 @@ revisión Opus.**
     sin contexto, conservando la longitud, con ς→σ y con el texto ASCII por `str.lower`.
   - «İ» solo casa consigo misma, no con «i». Antes, `contains: i` casaba con un evento que
     tuviera «İ».
-  - Hay 8 casos nuevos en `test_sigma_eval.py`. Contra `12389dd` fallan 3 (`ΑΣ*`, `*ΑΣ*` y
+  - Hay 8 casos nuevos en `test_sigma_eval.py`. Contra `fc2ac1f` fallan 3 (`ΑΣ*`, `*ΑΣ*` y
     `a*ı`). Contra el plegado intermedio con `str.lower`, que no llegó a commit, fallaban 6.
   - Números y booleanos también pliegan con `fold_text`.
   - La referencia de propiedades implementa la regla aparte.
@@ -595,12 +595,14 @@ revisión Opus.**
     - El nombre es `sigmabench`. Existe otro repositorio GitHub con ese nombre, de otro autor; el
       README aclara que no están relacionados.
     - Los commits llevan la dirección `noreply` de GitHub como autor y committer. Al reescribirlos no
-      cambiaron contenidos, fechas ni mensajes, pero sí los hashes. Los que citan los documentos están
+      cambiaron fechas ni mensajes, ni más contenidos que los del punto siguiente, pero sí los hashes. Los que citan los documentos están
       corregidos en la versión actual; las versiones antiguas del historial citan los anteriores.
     - Se revisó todo el historial, no solo el último estado: sin secretos, correos de terceros ni
       rutas de usuario, y sin usuarios, equipos ni dominios de las muestras. La primera versión de
       `labels/evtx-attack-samples.evidencia.md` citaba valores sueltos y fragmentos de líneas de
-      comandos; se parafrasearon al aplicar la decisión 33.
+      comandos (GPL-3.0), y la primera del informe provisional citaba reglas sin su autor (DRL 1.1).
+      Se corrigieron en `0202b4e` y se retiraron del historial antes de publicar: los tres ficheros
+      aparecen por primera vez en ese commit.
     - Las acciones del CI quedan fijadas por SHA (`actions/checkout` v4.4.0 y `astral-sh/setup-uv`
       v6.8.0).
     - El README declara los límites conocidos.
