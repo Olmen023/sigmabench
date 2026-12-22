@@ -650,6 +650,37 @@ revisión Opus.**
     forma de aplicarlo es otro proceso, que contradice la decisión 24. El diseño y sus motivos están en
     `docs/robustez.md`. El riesgo ya estaba documentado, con un `timeout` externo como remedio.
 
+58. **`run --benign <dir>`: qué reglas saltan en registros que el usuario declara benignos (decidido
+    por el asesor, pendiente de que el mantenedor lo confirme).**
+    - Es opcional. Sin ella, el informe es idéntico byte a byte al de antes, con esquema 2.2. Con ella,
+      el esquema es 2.3: el informe declara la versión mínima que lo describe.
+    - Se dan recuentos de ficheros y eventos por regla, y ninguna tasa. No se llaman falsos positivos:
+      nadie comprueba que los registros sean benignos, y no representan a ningún entorno. Una regla
+      sin disparos tampoco queda probada como silenciosa.
+    - `inputs.benign_corpus` pasa de `null` a un objeto con dos huellas, la de las rutas y la del
+      contenido. Es el único punto que no es añadir una clave: cambia el tipo de una que siempre valía
+      `null`.
+    - No toca `labels`, `rules`, `samples` ni `summary`. Un fichero ilegible se declara y no aborta. Un
+      directorio vacío, inexistente o que se solape con `--samples` es salida 2.
+    - El repositorio no incluye ningún corpus ni recomienda uno.
+    - `compare` no compara estos disparos, y un informe con la opción frente a otro sin ella da el aviso
+      `esquema`.
+
+59. **`sigmabench navigator <informe.json>`: capa de ATT&CK Navigator (decidido por el asesor,
+    pendiente de que el mantenedor lo confirme).**
+    - Formato 4.5, comprobado en el repositorio oficial `mitre-attack/attack-navigator`. La capa se
+      genera, pero no se ha abierto en Navigator.
+    - Solo se pintan las técnicas que etiquetan alguna muestra. Ni las que declaran las reglas ni todas
+      las de una táctica: eso afirmaría una cobertura que no se ha medido.
+    - Un informe sin técnicas, como los publicados, es salida 2: una capa vacía se leería como «nada
+      cubierto». Hace falta un fichero de etiquetas.
+    - Cuatro estados: detectada, no detectada con reglas, no detectada sin ninguna regla y sin medir
+      (todas sus muestras con error). Este último no lleva puntuación.
+    - Si el informe es provisional, lo dicen el nombre, la descripción y los metadatos de la capa.
+    - Las tácticas van como texto en la descripción. No se fija el campo `tactic` de cada técnica.
+    - Navigator no muestra las técnicas retiradas y el banco no puede saber cuáles son: la descripción
+      lista todas las exportadas. La versión de ATT&CK solo se declara con `--attack-version`.
+
 ## Dudas abiertas
 
 - `dns-server-analytic`: pySigma usa `Microsoft-Windows-DNS-Server/Analytical` y Windows Server

@@ -43,7 +43,8 @@ muestras + etiquetas -> [lector] -> eventos (dicts) -> [motor] -> reglas dispara
 | `compare_input.py` | Lee y valida un `report.json` ajeno para `compare` (decisión 55). | ninguna |
 | `compare.py` | Compara dos informes ya validados: detecciones, reglas, avisos y conclusión. | ninguna |
 | `compare_report.py` | Markdown de la comparación. | ninguna |
-| `cli.py` | `sigmabench run`, `sigmabench labels` y `sigmabench compare` (argparse); `--inputs-meta`; versiones. | ninguna directa (importa los adaptadores) |
+| `navigator.py` | Capa de ATT&CK Navigator a partir de un `report.json` (decisión 59). | ninguna |
+| `cli.py` | `sigmabench run`, `labels`, `compare` y `navigator` (argparse); `--inputs-meta`; versiones. | ninguna directa (importa los adaptadores) |
 | `toy.py` | Evaluador de juguete y lector JSON, solo para pruebas. No es Sigma. | ninguna |
 | `sigma_eval.py` | Compila condiciones del AST de pySigma a predicados (decisión 19). | `pysigma` |
 | `pysigma_engine.py` | Motor `pysigma-ast`: carga, exclusiones con motivo, variantes A/B, fallos por variante y prefiltro (decisiones 18, 20, 24, 28 y 29). | `pysigma`, pipelines |
@@ -57,9 +58,11 @@ Los adaptadores reales se registran en `ENGINES` (`toy`, `pysigma-ast`) y `READE
 ```
 sigmabench run --rules <reglas> --samples <conjunto> [--labels <algo>.labels.json] \
     [--engine toy|pysigma-ast] [--reader json|evtx] [--inputs-meta <meta.json>] \
+    [--benign <registros>] \
     [--out <dir>] [--format json|md|both]
 sigmabench labels --samples <conjunto> [--labels <algo>.labels.json] [--reader json|evtx]
 sigmabench compare <antes.json> <despues.json> [--out <dir>] [--format json|md|both] [--fail-on-lost]
+sigmabench navigator <informe.json> [--out <dir>] [--attack-version <N>]
 ```
 
 - Por defecto, `--engine toy`, `--reader json` y `--format both`. Con `--out` se escriben
@@ -279,7 +282,7 @@ el campo).
 - `off_target` NO es una tasa de falsos positivos. Las muestras son ataques: una regla puede
   disparar con razón en una muestra etiquetada con otra técnica (ataques multitécnica, técnicas
   encadenadas, etiqueta incompleta). Es una señal de ruido o solapamiento.
-- No hay corpus benigno (`inputs.benign_corpus` es siempre `null`), así que no hay falsos
+- No hay corpus benigno (`inputs.benign_corpus` es `null` salvo con `--benign`, cuyos registros aporta el usuario), así que no hay falsos
   positivos reales ni precisión. Para eso haría falta un conjunto de logs benignos del mismo tipo.
 - Un informe con `labels_status` `draft` no es un resultado oficial.
 - `detected` solo dice que una regla con la etiqueta correcta dispara en alguna muestra con esa
@@ -350,7 +353,7 @@ Ejemplo del motor de juguete (sin atribución ni enlaces; más abajo, lo que añ
     "labels_status": null,                // con sidecar: "draft" | "frozen"
     "labels_dataset_commit": null,        // con sidecar: 40 hex
     "samples_missing_from_labels": null,  // con sidecar: nº de muestras ausentes
-    "benign_corpus": null,                // siempre null: no se mide la tasa de FP
+    "benign_corpus": null,                // null salvo con --benign (2.3)
     "tactic_equivalences": {              // tabla aplicada (decisión 26), simétrica
       "defense-evasion": ["defense-impairment", "stealth"],
       "defense-impairment": ["defense-evasion"], "stealth": ["defense-evasion"]
@@ -463,6 +466,23 @@ documento se recalculan `labels`, las cifras de `rules[]` y `summary` sin las re
 muestra por variante. Las reglas excluidas no llevan esas listas: no entran en ninguna métrica.
 Un lector del esquema 2.0 o 2.1 puede leer un informe 2.2 ignorando las claves que no conoce.
 
+La versión 2.3 solo la llevan los informes hechos con `--benign` (decisión 58); los demás siguen en la
+2.2. Cambia `inputs.benign_corpus` de `null` a `{"files_count", "events", "files_digest_sha256",
+"content_digest_sha256"}` (la primera huella, de las rutas; la segunda, también del contenido) y añade la
+clave raíz `benign`:
+
+```json
+{
+  "summary": {"files": 2, "files_errored": 0, "events": 40, "records_skipped": 0, "rules_fired": 1},
+  "files": [{"path": "equipo1/security.evtx", "events": 30, "records_skipped": 0, "error": null}],
+  "rules": [{"rule_id": "<uuid>", "files": 1, "events": 3,
+             "variants": {"A": {"files": 1, "events": 3}, "B": null}}]
+}
+```
+
+`benign.rules` solo lista las reglas que disparan, y `events` no cuenta los ficheros con error. Los
+textos de `limitations` sobre el corpus benigno cambian con la opción.
+
 Reglas de compatibilidad: añadir claves no sube la versión mayor (desde la 2.1, sube la menor);
 quitar o cambiar el significado de una clave sube la mayor. Las tasas son `null` cuando el
 denominador es 0; si no, van redondeadas a 4 decimales.
@@ -522,6 +542,21 @@ muestra a muestra, están en `resultados/2026-12-22-cambios.md`.
 - **Entrada no confiable.** Tope de 64 MiB; se rechazan las claves repetidas, `NaN`, el JSON muy
   anidado, los tipos inesperados, las etiquetas y enlaces con otro formato y los informes cuyas
   cifras no salen de sus propias listas. Lo que no se usa se ignora.
+
+## Capa de ATT&CK Navigator (decisión 59)
+
+`navigator` lee un `report.json` con la misma validación que `compare` y escribe `navigator.json`
+(formato de capa 4.5) con una entrada por técnica que etiquete alguna muestra:
+
+| Estado | `score` | Cuándo |
+|---|---|---|
+| Detectada | 1 | `samples_detected` > 0 |
+| No detectada, con reglas | 0 | Alguna regla evaluada la declara y no dispara |
+| No detectada, sin reglas | 0 | `rules_available` = 0 |
+| Sin medir | no lleva | Todas sus muestras dieron error |
+
+El comentario de cada técnica da los recuentos. No se citan reglas, así que la capa no necesita
+atribución.
 
 ## Reproducibilidad
 

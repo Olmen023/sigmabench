@@ -103,6 +103,32 @@ deterministic, like `run`.
 With the two provisional reports in [docs/resultados/](docs/resultados/), 4 samples become detected
 and 1 stops being detected, and the result is "not comparable" because 3 samples changed label.
 
+## Your own benign logs
+
+`--benign <dir>` also runs the rules over logs that you declare benign, and lists which rules fire on
+them:
+
+```
+uv run sigmabench run --engine pysigma-ast --reader evtx \
+  --rules <rules-dir> --samples <samples-dir> --benign <benign-dir> --out <out-dir>
+```
+
+It reports counts of files and events per rule, never a false-positive rate: nobody checks that the
+logs are benign, and they do not represent any other environment. No benign corpus is included.
+Without the option, reports do not change. **Relative paths of your logs go into the report**; rename
+them before publishing it if they contain user or host names.
+
+## ATT&CK Navigator layer
+
+```
+uv run sigmabench navigator report.json --out <out-dir>
+```
+
+writes `navigator.json`, a layer (format 4.5) with the techniques that label at least one sample:
+detected, not detected, no rule for it, or not measured. It needs a report made with technique labels
+(`--labels`); with tactic labels only, as in the published reports, it exits with code 2. The layer is
+marked as provisional when the report is. It has not been opened in Navigator yet.
+
 ## What it measures and what it does not
 
 - Detection per technique and per tactic, on labelled attack samples only.
@@ -110,7 +136,7 @@ and 1 stops being detected, and the result is "not comparable" because 3 samples
   or overlap signal, **not** a false positive: the samples are attacks, and one attack can
   exercise several techniques.
 - There is no false-positive rate and no precision: there is no benign corpus
-  (`inputs.benign_corpus` is always `null`).
+  (`inputs.benign_corpus` is `null` unless you pass `--benign`).
 - A report is not official while its labels come from the path alone or from a `draft` sidecar.
 
 A provisional, non-official real report (per tactic, without a sidecar) is kept in

@@ -13,7 +13,8 @@ están en [diseno.md](diseno.md).
   (`rules_available`); por regla, aciertos, disparos fuera de etiqueta y disparos por variante de
   pipeline [D10, D18, D20].
 - No mide falsos positivos ni precisión: no hay corpus benigno y `inputs.benign_corpus` es
-  siempre `null` [D5].
+  `null` salvo con `--benign`, que cuenta disparos en registros aportados por el usuario y no da
+  ninguna tasa [D5, D58].
 - «Detectada» solo dice que una regla con la etiqueta correcta dispara en alguna muestra con esa
   etiqueta; no prueba que la regla cubra la técnica en general [D10].
 - Las etiquetas de las muestras se toman como verdad. Salen de la ruta o de un fichero lateral

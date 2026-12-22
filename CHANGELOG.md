@@ -42,6 +42,9 @@ First version.
   added, removed, excluded or with other counts), as JSON (`sigmabench-compare/1`) and Markdown. It
   draws no conclusion when anything other than the rules changed. `--fail-on-lost` exits with code 3
   if a sample stops being detected.
+- `run --benign <dir>`: counts which rules fire on logs that the user declares benign. Reports made with
+  it use schema 2.3; without it, reports do not change.
+- `sigmabench navigator`: per-technique detection as an ATT&CK Navigator layer (format 4.5).
 
 ### Changed
 
