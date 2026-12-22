@@ -645,6 +645,11 @@ revisión Opus.**
       versión fijada.
     - El workflow solo se ejecuta en `main` y en los PR, así que en la rama no se ha probado.
 
+57. **Tiempo máximo por muestra: solo el diseño (decidido por el asesor, pendiente de que el
+    mantenedor lo confirme).** Un límite de reloj no puede dar siempre el mismo informe, y la única
+    forma de aplicarlo es otro proceso, que contradice la decisión 24. El diseño y sus motivos están en
+    `docs/robustez.md`. El riesgo ya estaba documentado, con un `timeout` externo como remedio.
+
 ## Dudas abiertas
 
 - `dns-server-analytic`: pySigma usa `Microsoft-Windows-DNS-Server/Analytical` y Windows Server

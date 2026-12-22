@@ -62,7 +62,38 @@ comodines).
    para la igualdad, comparar por intersección de conjuntos. Esta segunda es exacta y lineal, pero
    deja cuadráticos `startswith`, `endswith` y `contains`. Un tope cambiaría resultados.
 3. **Un tiempo máximo por muestra** con un proceso aparte. Cerraría los puntos 9 y 10, pero
-   choca con la decisión de trabajar en un solo proceso (decisión 24).
+   choca con la decisión de trabajar en un solo proceso (decisión 24). Diseño escrito y sin
+   programar en «Tiempo máximo por muestra: diseño» (decisión 57).
+
+## Tiempo máximo por muestra: diseño
+
+Diseño de la propuesta 3, sin programar (decisión 57).
+
+**Por qué no se programa.** Un límite de reloj no puede garantizar el mismo informe byte a byte: que
+una muestra se corte depende de la máquina y de su carga. Solo se puede garantizar que una ejecución
+sin cortes sale igual que sin límite. Además:
+
+- `re` retiene el intérprete mientras busca: un hilo no la interrumpe, y `signal.setitimer` no existe
+  en Windows. Hace falta un proceso hijo, que contradice la decisión 24.
+- En Windows el hijo solo puede arrancar con `spawn`, y ahí se generó el informe publicado.
+
+**Cómo sería.**
+
+- Opción `--sample-timeout <segundos>`, apagada por defecto. Sin ella, el camino actual, intacto.
+- Un único hijo con `spawn` carga las reglas y evalúa las muestras en serie. Si una pasa del límite,
+  el padre lo mata, lo relanza y sigue con la siguiente. La carga de las reglas va aparte del límite.
+- La muestra cortada queda con `error` = «TimeoutError: tiempo máximo por muestra (N s)», con el
+  límite pedido y no el tiempo medido, y sin disparos. Cuenta en `samples_errored`: sigue en el
+  denominador, pero declarada como error, igual que una muestra ilegible (decisión 11).
+- `inputs.sample_timeout` = `{"seconds", "samples_timed_out": [rutas]}`, solo con la opción y subiendo
+  la versión menor del esquema.
+- Con algún corte, el Markdown lo dice en la cabecera, marca el informe como no reproducible y la
+  orden sale con un código propio después de escribirlo.
+- La regla culpable no se identifica. Para saberlo habría que repetir la muestra regla a regla.
+- `compare` ya lo trataría bien: una muestra que pasa a dar error dispara el aviso `lectura`.
+
+**Mientras tanto**, con reglas de terceros hay que usar un `timeout` externo, que corta la ejecución
+entera y no deja informe.
 
 ## Comprobaciones tras la revisión Opus
 
