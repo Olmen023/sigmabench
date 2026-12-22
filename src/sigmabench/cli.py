@@ -1,4 +1,4 @@
-"""CLI: `sigmabench run`, `sigmabench labels` y `sigmabench compare`."""
+"""CLI: `sigmabench run`, `labels`, `compare` y `navigator`."""
 
 from __future__ import annotations
 
@@ -34,6 +34,7 @@ from sigmabench.labeling import (
 )
 from sigmabench.metrics import compute
 from sigmabench.models import Sample
+from sigmabench.navigator import navigator_layer
 from sigmabench.report import (
     BenignCorpus,
     build_report,
@@ -162,6 +163,11 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help=f"sale con código {EXIT_LOST} si alguna muestra deja de detectarse",
     )
+
+    n = sub.add_parser("navigator", help="capa de ATT&CK Navigator con las técnicas detectadas")
+    n.add_argument("report", type=Path, metavar="informe.json")
+    n.add_argument("--out", type=Path, help="directorio de salida (por defecto, solo stdout)")
+    n.add_argument("--attack-version", help="versión de ATT&CK que declara la capa, p. ej. 18")
     return p
 
 
@@ -416,10 +422,21 @@ def _cmd_compare(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_navigator(args: argparse.Namespace) -> int:
+    layer = to_json(navigator_layer(load_report(args.report), args.attack_version))
+    if args.out:
+        _write_reports(args.out, {"navigator.json": layer})
+        print(f"capa escrita en {args.out}")
+    else:
+        sys.stdout.write(layer)
+    return 0
+
+
 COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "run": _cmd_run,
     "labels": _cmd_labels,
     "compare": _cmd_compare,
+    "navigator": _cmd_navigator,
 }
 
 
