@@ -11,9 +11,9 @@ First version.
 ### Added
 
 - `sigmabench run` and `sigmabench labels` CLI.
-- Labels from the sample path (technique IDs and ATT&CK tactic folders) or from a sidecar file
-  (`sigmabench-labels/1`, `draft`/`frozen`), with tactic equivalences after the Defense Evasion
-  split.
+- Labels from the sample path (ATT&CK tactic folders and technique IDs; an ID in the file name is
+  used only when no folder gives a tactic) or from a sidecar file (`sigmabench-labels/1`,
+  `draft`/`frozen`), with tactic equivalences after the Defense Evasion split.
 - `pysigma-ast` engine: own evaluator over the pySigma condition AST, with two pipeline
   variants (Sysmon/native channels and Windows audit), per-variant failures, exclusions with a
   reason and a logsource prefilter.

@@ -418,8 +418,8 @@ def _provisional_header(report: dict[str, Any]) -> list[str]:
         )
         if s["techniques_total"]:
             why += (
-                f" (las {s['techniques_total']} técnicas del resumen vienen de los pocos nombres "
-                "de fichero que llevan un ID; no son un etiquetado de técnicas)"
+                f" (las {s['techniques_total']} técnicas del resumen vienen de los ID que "
+                "llevan algunas rutas; no son un etiquetado de técnicas)"
             )
         why += "."
     else:

@@ -1,14 +1,15 @@
 """Etiquetado de muestras a partir de la ruta (y, opcionalmente, un fichero lateral).
 
 Qué se deduce de la ruta:
-- IDs de técnica ATT&CK presentes en cualquier segmento (`T1059`, `T1059.001`).
 - Tácticas, si un directorio se llama como una táctica de ATT&CK Enterprise
   (`Defense Evasion` -> `defense-evasion`).
+- IDs de técnica ATT&CK (`T1059`, `T1059.001`) presentes en los directorios. Los del nombre del
+  fichero solo si ningún directorio da una táctica.
 
 EVTX-ATTACK-SAMPLES organiza por táctica y casi nunca lleva IDs de técnica en las rutas (3 de
-sus 278 ficheros `.evtx`, en el nombre), así que con ese conjunto la ruta sola da en la práctica
-etiquetas de táctica. Las de técnica se aportan con un fichero lateral
-JSON (`--labels`, nombrado `<algo>.labels.json`), que sustituye a las etiquetas por ruta.
+sus 278 ficheros `.evtx`, en el nombre y bajo carpeta de táctica, así que no se usan), de modo que
+con ese conjunto la ruta sola da etiquetas de táctica. Las de técnica se aportan con un fichero
+lateral JSON (`--labels`, nombrado `<algo>.labels.json`), que sustituye a las etiquetas por ruta.
 """
 
 from __future__ import annotations
@@ -92,15 +93,17 @@ def normalize_tactic(value: str) -> str | None:
 
 def labels_from_path(rel_path: str) -> tuple[frozenset[str], frozenset[str]]:
     """Devuelve (técnicas, tácticas) deducidas de una ruta relativa con separador '/'."""
-    techniques: set[str] = set()
-    tactics: set[str] = set()
-    for part in PurePosixPath(rel_path).parts:
-        for m in _TECH_IN_PATH.finditer(part):
-            techniques.add(f"T{m.group(1)}" + (f".{m.group(2)}" if m.group(2) else ""))
-        tactic = normalize_tactic(part)
-        if tactic:
-            tactics.add(tactic)
-    return frozenset(techniques), frozenset(tactics)
+    parts = PurePosixPath(rel_path).parts
+    tactics = frozenset(t for part in parts if (t := normalize_tactic(part)))
+    # Con táctica en algún directorio, un ID en el nombre del fichero no etiqueta la muestra.
+    if any(normalize_tactic(part) for part in parts[:-1]):
+        parts = parts[:-1]
+    techniques = frozenset(
+        f"T{m.group(1)}" + (f".{m.group(2)}" if m.group(2) else "")
+        for part in parts
+        for m in _TECH_IN_PATH.finditer(part)
+    )
+    return techniques, tactics
 
 
 SIDECAR_FORMAT = "sigmabench-labels/1"

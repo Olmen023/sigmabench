@@ -363,15 +363,15 @@ def test_check_rules_root_por_ruta(source: str, ok: bool) -> None:
     check_rules_root([source], "toy", meta)  # el de juguete nunca comprueba
 
 
-def test_cabecera_provisional_avisa_de_tecnicas_por_nombre(
+def test_cabecera_provisional_avisa_de_tecnicas_por_ruta(
     run_result: RunResult, metrics: Metrics
 ) -> None:
-    # Ronda 4 (S14): sin sidecar, si hay técnicas (por nombre de fichero) la cabecera lo dice.
+    # Ronda 4 (S14): sin sidecar, si hay técnicas (por la ruta) la cabecera lo dice.
     report = _report(run_result, metrics)
     report["engine"] = "pysigma-ast"
     total = report["summary"]["techniques_total"]
     assert total > 0
-    assert f"(las {total} técnicas del resumen vienen de los pocos nombres" in to_markdown(report)
+    assert f"(las {total} técnicas del resumen vienen de los ID que" in to_markdown(report)
     report["summary"]["techniques_total"] = 0
     assert "técnicas del resumen" not in to_markdown(report)
 

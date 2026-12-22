@@ -18,7 +18,9 @@ están en [diseno.md](diseno.md).
   etiqueta; no prueba que la regla cubra la técnica en general [D10].
 - Las etiquetas de las muestras se toman como verdad. Salen de la ruta o de un fichero lateral
   (sidecar), que sustituye por completo a la ruta; solo un sidecar `frozen` da un resultado
-  oficial [D1, D2]. Sin sidecar, el conjunto EVTX-ATTACK-SAMPLES da métricas por táctica [D1].
+  oficial [D1, D2]. En la ruta, un ID de técnica del nombre del fichero solo cuenta si ninguna
+  carpeta da una táctica [D51]. Sin sidecar, el conjunto EVTX-ATTACK-SAMPLES da métricas por táctica
+  [D1].
 - Una muestra con error no aborta la ejecución y cuenta en su etiqueta como no detectada
   (`samples_errored`); no desaparece del denominador [P6, D11].
 

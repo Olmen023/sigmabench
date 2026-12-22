@@ -91,9 +91,8 @@ métricas por táctica). Escribe `<out>/report.json` y `<out>/report.md`; el pro
 
 Compara el JSON con el publicado byte a byte.
 
-**Aviso temporal:** el publicado es de esquema 2.1 y la versión actual escribe el 2.2, así que ahora
-no coinciden. Difieren solo en `schema_version`, en `rules[].techniques` y `rules[].tactics`, y en
-la frase de atribución de `limitations`. Volverán a coincidir cuando se regenere el publicado.
+**Aviso temporal:** el publicado es anterior al esquema 2.2 (decisión 49) y al cambio de etiquetas
+por ruta (decisión 51), así que ahora no coinciden. Volverán a coincidir cuando se regenere.
 
 Linux:
 

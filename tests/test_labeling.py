@@ -32,7 +32,7 @@ def test_path_without_ids_only_gives_tactic() -> None:
 
 
 def test_path_does_not_invent_techniques_from_other_numbers() -> None:
-    techs, _ = labels_from_path("Execution/sysmon_1_10_T12345_x.evtx")
+    techs, _ = labels_from_path("Other/sysmon_1_10_T12345_x.evtx")
     assert techs == frozenset()
 
 
@@ -217,7 +217,7 @@ def test_path_technique_with_lowercase_t_is_normalized() -> None:
 
 
 def test_path_technique_inside_a_word_is_not_a_technique() -> None:
-    techs, _ = labels_from_path("Execution/AT1059_x/ST1033.evtx")
+    techs, _ = labels_from_path("Other/AT1059_x/ST1033.evtx")
     assert techs == frozenset()
 
 

@@ -556,6 +556,19 @@ revisión Opus.**
     - El JSON provisional no cambia: ninguna de las 278 muestras cambia de resultado, y el efecto
       está probado solo con eventos inventados.
 
+51. **Con táctica en la carpeta, el ID de técnica del nombre del fichero no etiqueta (decisión del
+    mantenedor, 2026-12-22).** Eran 3 de las 278 muestras de EVTX-ATTACK-SAMPLES (T1098, T1178 y
+    T1186; las dos últimas, retiradas en ATT&CK), que se comparaban por técnica en un informe que
+    dice ser por táctica. Los ID en carpetas, y los de nombres sin carpeta de táctica, siguen
+    contando. El fichero de etiquetas no cambia.
+    - Efecto medido sobre el provisional: privilege-escalation pasa de 44 a 45 de 66 (la regla de
+      SID History pasa a contar como acierto) y desaparecen las filas de técnicas (1 de 3). Como
+      esas 3 muestras pasan a compararse por táctica, `off_target_opportunities` varía entre -3 y
+      +3 en 1786 reglas. Los disparos de cada muestra no cambian.
+    - Coste: la muestra del cambio de contraseña DSRM (carpeta Credential Access) deja de constar
+      como detectada. Su regla dispara, pero declara persistence y privilege-escalation, así que
+      cuenta como fuera de etiqueta. El recuento de credential-access no cambia (19 de 39).
+
 ## Dudas abiertas
 
 - `dns-server-analytic`: pySigma usa `Microsoft-Windows-DNS-Server/Analytical` y Windows Server
@@ -567,11 +580,6 @@ revisión Opus.**
   generación de reglas Sigma con LLM); en PyPI está libre. Lo decide el mantenedor.
 - Firma del borrador del sidecar de técnicas por el mantenedor.
 - Cotejar `rules_commit` con `version.txt` (decisión 35).
-- Técnicas sacadas del nombre del fichero (T1098, T1178 y T1186, en 3 de las 278 muestras). Dos
-  están retiradas en ATT&CK (T1178 es hoy T1134.005; T1186, T1055.013), y por eso el informe
-  provisional da T1178 como no detectada aunque la regla de SID History dispara en su muestra.
-  Además, esas 3 muestras se comparan por técnica, aunque el informe dice que «el resultado es solo
-  por táctica» (y aclara entre paréntesis que hay técnicas sacadas de nombres de fichero). Corregirlo cambia cifras del informe provisional.
 - EVTX con pérdida parcial (decisión 45): si se lee algún evento pero faltan chunks declarados,
   la muestra sale sin aviso. Marcarla como error descartaría los eventos leídos; avisar sin
   descartarlos pediría un campo nuevo en el esquema. No ocurre en ninguna de las 278 muestras.

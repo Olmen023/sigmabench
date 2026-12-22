@@ -80,20 +80,21 @@ sigmabench labels --samples <conjunto> [--labels <algo>.labels.json] [--reader j
 
 ### Etiquetado (`labeling.py`)
 
-La técnica se deduce de la ruta del fichero relativa al directorio del conjunto:
+Las etiquetas se deducen de la ruta del fichero relativa al directorio del conjunto:
 
-1. Cualquier segmento con un ID `T####` o `T####.###` aporta una técnica (sin distinguir
-   mayúsculas; el ID no puede ir pegado a otras letras o dígitos, tampoco tras el sufijo).
-2. Un directorio que se llame como una táctica de ATT&CK Enterprise (`Defense Evasion`,
+1. Un directorio que se llame como una táctica de ATT&CK Enterprise (`Defense Evasion`,
    `defense-evasion`) aporta una táctica.
+2. Un directorio con un ID `T####` o `T####.###` aporta una técnica (sin distinguir mayúsculas;
+   el ID no puede ir pegado a otras letras o dígitos, tampoco tras el sufijo). Un ID en el nombre
+   del fichero solo cuenta si ningún directorio da una táctica.
 3. Opcionalmente, un fichero lateral (sidecar) **sustituye por completo** a las etiquetas por
    ruta; ver «Fichero lateral».
 
 Hallazgo sobre EVTX-ATTACK-SAMPLES (medido listando nombres, sin abrir ficheros): se organiza por
 táctica y los nombres de fichero casi nunca llevan un ID de técnica. Sobre sus 278 ficheros `.evtx`,
-solo 3 llevan un ID en el nombre y 17 quedan sin etiqueta (carpeta `Other`,
-`AutomatedTestingTools` y un fichero suelto), es decir, 261 tienen táctica por ruta. Con ese
-conjunto, la ruta sola da métricas por TÁCTICA; las métricas por técnica requieren el sidecar,
+solo 3 llevan un ID en el nombre (los tres bajo una carpeta de táctica, así que no se usa) y 17
+quedan sin etiqueta (carpeta `Other`, `AutomatedTestingTools` y un fichero suelto), es decir, 261
+tienen táctica por ruta. Con ese conjunto, la ruta sola da métricas por TÁCTICA; las métricas por técnica requieren el sidecar,
 etiquetado a mano (propuesto por un agente y firmado solo por el mantenedor; ver dudas en
 `decisiones.md`).
 
