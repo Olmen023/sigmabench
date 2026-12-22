@@ -79,6 +79,28 @@ _SUFFIXES: Final = frozenset({".yml", ".yaml"})
 _GUARD_FIELDS: Final = frozenset({"Channel", "EventID"})
 _PATH_LIKE: Final = re.compile(r"[A-Za-z]:\\[^\s'\"]*")
 _UNKNOWN_MODIFIER: Final = re.compile(r"Unknown modifier '?([^']*)'?")
+# Canales que pySigma nombra mal -> los que registra Windows (`wevtutil el`; decisión 50). Se
+# sustituye por el nombre erróneo: si pySigma lo corrige, la entrada deja de actuar.
+_HYPER_V: Final = "Microsoft-Windows-Hyper-V-Worker"
+_CHANNEL_FIXES: Final[Mapping[str, tuple[str, ...]]] = {
+    "Microsoft-Windows-DNS Client Events/Operational": (
+        "Microsoft-Windows-DNS-Client/Operational",
+    ),
+    "Microsoft-Windows-Security-Mitigations/Kernel Mode": (
+        "Microsoft-Windows-Security-Mitigations/KernelMode",
+    ),
+    "Microsoft-Windows-Security-Mitigations/User Mode": (
+        "Microsoft-Windows-Security-Mitigations/UserMode",
+    ),
+    "Microsoft-Windows-VHDMP/Operational": ("Microsoft-Windows-VHDMP-Operational",),
+    _HYPER_V: tuple(
+        f"{_HYPER_V}-{n}" for n in ("Admin", "Analytic", "Operational", "VDev-Analytic")
+    ),
+    "Microsoft-Windows-Kernel-EventTracing": (
+        "Microsoft-Windows-Kernel-EventTracing/Admin",
+        "Microsoft-Windows-Kernel-EventTracing/Analytic",
+    ),
+}
 
 
 __all__ = ["ExcludedRule", "PySigmaEngine"]
@@ -131,11 +153,46 @@ def _classify(exc: BaseException) -> tuple[str, str]:
     return ERROR_PARSEO, _brief(exc)
 
 
+def _logsource_pipeline() -> ProcessingPipeline:
+    """`windows_logsource_pipeline()` con los canales de `_CHANNEL_FIXES` (solo en esta copia)."""
+    pipeline = windows_logsource_pipeline()
+    for item in pipeline.items:
+        conditions: dict[str, Any] = getattr(item.transformation, "conditions", {})
+        if "Channel" in conditions:
+            value = conditions["Channel"]
+            names = value if isinstance(value, list) else [value]
+            conditions["Channel"] = [c for n in names for c in _CHANNEL_FIXES.get(n, (n,))]
+    return pipeline
+
+
 def _pipelines() -> dict[str, list[ProcessingPipeline]]:
     return {
-        VARIANT_A: [sysmon_pipeline(), windows_logsource_pipeline()],
-        VARIANT_B: [windows_audit_pipeline(), windows_logsource_pipeline()],
+        VARIANT_A: [sysmon_pipeline(), _logsource_pipeline()],
+        VARIANT_B: [windows_audit_pipeline(), _logsource_pipeline()],
     }
+
+
+def _uses_channel(node: Any) -> bool:
+    if isinstance(node, ConditionFieldEqualsValueExpression):
+        return bool(node.field == "Channel")
+    return any(_uses_channel(arg) for arg in getattr(node, "args", ()))
+
+
+def _compile_own(node: Any) -> Predicate:
+    """Condición propia de la regla: su `Channel` es `EventData.Channel` si el evento lo trae.
+
+    Es el registro borrado del evento System 104, que choca con el `Channel` de System.
+    """
+    predicate = compile_condition(node)
+    if not _uses_channel(node):
+        return predicate
+
+    def on_logged_channel(event: Event) -> bool:
+        if "EventData.Channel" in event:
+            event = {**event, "Channel": event["EventData.Channel"]}
+        return predicate(event)
+
+    return on_logged_channel
 
 
 def _guard_fields(node: Any) -> set[str] | None:
@@ -179,7 +236,7 @@ def _build_variant(name: str, rule: SigmaRule, added: set[str]) -> _Variant:
                 body_nodes.append(node)
         keys.append(repr(sorted(node_key(n) for n in guard_nodes)))
         guard_preds.append(all_of([compile_condition(n) for n in guard_nodes]))
-        bodies.append(all_of([compile_condition(n) for n in body_nodes]))
+        bodies.append(all_of([_compile_own(n) for n in body_nodes]))
     if len(set(keys)) != 1:
         raise Unsupported(NO_SOPORTADO, "condiciones con distinto logsource")
     body = bodies[0]

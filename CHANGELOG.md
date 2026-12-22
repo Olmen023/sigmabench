@@ -67,6 +67,11 @@ First version.
   sample digest is labelled as covering paths only.
 - Boolean event values compare as `true`/`false`, as Windows writes them, in `cased` and `re`
   matches.
+- Windows rules that could never match, or fired too often, because of the bench itself: Windows
+  Defender field names with spaces get an alias (`New Value` -> `NewValue`); channel names that
+  pySigma's logsource mapping gets wrong are corrected (DNS client, Security Mitigations, VHDMP,
+  Hyper-V Worker, Kernel EventTracing); rule conditions on `Channel` see the cleared log in System
+  event 104; and `System/Keywords` is exposed.
 - Reports are written through temporary files, so a failed write no longer leaves a truncated
   report.
 - Malformed labels files, `--inputs-meta` files and toy rules exit with code 2 and name the file

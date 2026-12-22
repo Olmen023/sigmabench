@@ -67,6 +67,15 @@ están en [diseno.md](diseno.md).
   nuevas en el JSON [D36].
 - B sobredispara: el evento 4688 no trae `ParentCommandLine`, `Hashes`, `OriginalFileName` ni
   `IntegrityLevel`, así que los filtros `not` sobre esos campos no filtran en B [D20].
+- Tampoco trae `Description`, `Product`, `Company`, `FileVersion`, `CurrentDirectory`, `User` ni
+  `ParentUser`. Además de disparar de más, B no puede casar ninguna condición positiva sobre
+  estos campos ni sobre los del punto anterior.
+- La variante B de registro (4657; `registry_event`, `registry_set` y `registry_add`) exige
+  `OperationType` con el texto traducido («New registry value created», «Existing registry value
+  modified»). El EVTX crudo trae un código `%%nnnn` y el banco no lo traduce, así que hoy esas
+  variantes B no pueden disparar sobre un EVTX. EVTX-ATTACK-SAMPLES no tiene ningún 4657: lo del
+  código se deduce de cómo llegan otros campos codificados (`%%14674` en `OperationType` de otros
+  eventos del conjunto), no de un 4657 observado.
 
 ## Exclusiones y sus motivos
 

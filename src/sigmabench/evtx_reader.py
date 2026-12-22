@@ -19,7 +19,27 @@ from sigmabench.models import Event
 
 # Claves planas que salen de `System`; si EventData/UserData trae una igual, gana System.
 SYSTEM_KEYS = frozenset(
-    {"EventID", "Level", "Task", "Channel", "Provider_Name", "Computer", "EventRecordID"}
+    {
+        "EventID",
+        "Level",
+        "Task",
+        "Channel",
+        "Provider_Name",
+        "Computer",
+        "EventRecordID",
+        "Keywords",
+    }
+)
+
+# Defender escribe los campos con espacios y sus reglas piden el nombre sin ellos (decisión 50).
+_DEFENDER_CHANNEL = "Microsoft-Windows-Windows Defender/Operational"
+_DEFENDER_ALIASES = (
+    ("New Value", "NewValue"),
+    ("Old Value", "OldValue"),
+    ("Source Name", "SourceName"),
+    ("Process Name", "ProcessName"),
+    ("Threat Name", "ThreatName"),
+    ("Feature Name", "Feature_Name"),
 )
 
 # Fallos consecutivos tras los que se da el fichero por corrupto en vez de seguir intentándolo.
@@ -193,7 +213,7 @@ def flatten_record(record: Mapping[str, Any]) -> Event:
     for name in ("Level", "Task"):
         if system.get(name) is not None:
             out[name] = _to_int(system[name], name)
-    for name in ("Channel", "Computer", "EventRecordID"):
+    for name in ("Channel", "Computer", "EventRecordID", "Keywords"):
         value = _text(system.get(name))
         if value is not None:
             out[name] = value
@@ -204,6 +224,10 @@ def flatten_record(record: Mapping[str, Any]) -> Event:
     collector = _Collector(out)
     _flatten_event_data(event.get("EventData"), collector)
     _flatten_user_data(event.get("UserData"), collector)
+    if out.get("Channel") == _DEFENDER_CHANNEL:
+        for original, alias in _DEFENDER_ALIASES:
+            if original in out:
+                out.setdefault(alias, out[original])
     return out
 
 

@@ -193,6 +193,15 @@ aborta la carga.
   propio, o el motivo de A es un error de pipeline); y si no falló ninguna, con
   `logsource_sin_mapeo`.
 
+### Canales (decisión 50)
+
+El motor corrige en su copia del pipeline de logsource los canales que pySigma nombra de forma
+distinta a `wevtutil el` (`dns-client`, `security-mitigations`, `vhdmp`, `hyper-v-worker` y
+`kernel-event-tracing`); la corrección va indexada por el nombre erróneo, y el prefiltro usa el
+corregido. En las condiciones propias de una regla, `Channel` es `EventData.Channel` si el evento
+lo trae (en el System 104, el registro borrado); las que añade el pipeline miran el canal de
+`System`.
+
 ### Lector `evtx` (decisiones 16 y 17)
 
 - Aplanado: `<Data Name=X>` da la clave `X`; los `Data` sin nombre, la lista `Data`. Un
@@ -200,6 +209,13 @@ aborta la carga.
   lista (un nombre repetido da lista); el prefijo `EventData.X` queda solo para los choques con
   las claves de System. Una clave de `UserData` igual a una de `EventData` también se acumula en
   lista, como un nombre repetido.
+- De `System` salen `EventID`, `Level`, `Task`, `Channel`, `Computer`, `EventRecordID`,
+  `Provider_Name` y `Keywords` (la cadena hexadecimal tal como la entrega la biblioteca). Un campo
+  de `EventData`/`UserData` con uno de esos nombres queda como `EventData.X` (decisión 50).
+- Solo en `Microsoft-Windows-Windows Defender/Operational`, `New Value`, `Old Value`,
+  `Source Name`, `Process Name`, `Threat Name` y `Feature Name` se copian además como `NewValue`,
+  `OldValue`, `SourceName`, `ProcessName`, `ThreatName` y `Feature_Name`, que son los nombres que
+  piden las reglas; no se pisa un campo existente (decisión 50).
 - Un registro que falla (excepción de la biblioteca o del aplanado) se salta y se cuenta en
   `records_skipped`. Los pánicos de Rust (`pyo3_runtime.PanicException`, que hereda de
   `BaseException`) se tratan igual: en la apertura, `ValueError`; en un registro, registro

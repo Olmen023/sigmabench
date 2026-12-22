@@ -537,8 +537,30 @@ revisión Opus.**
       34) y que la huella de las muestras del Markdown es la de sus rutas, no la de su contenido.
     - `tests/test_recalculo_json.py` recalcula las métricas sin usar las funciones del paquete.
 
+50. **Tramo 16: nombres de campo y de canal que falseaban reglas de Windows.** Una auditoría de
+    campos y canales encontró 18 reglas mal evaluadas por culpa del banco: 15 no podían disparar y
+    3 disparaban de más. Con prueba previa para cada caso:
+    - En `Windows Defender/Operational`, el lector copia `New Value`, `Old Value`, `Source Name`,
+      `Process Name`, `Threat Name` y `Feature Name` a los nombres que piden las reglas, sin quitar
+      el original ni pisar un campo existente (8 reglas). Dos de ellas piden el texto de
+      `SourceName`, que en el EVTX es un código `%%nnnn`: siguen sin disparar hasta que se traduzca.
+    - El motor corrige en su copia del pipeline los canales que pySigma nombra mal: `dns-client` (5
+      reglas), `security-mitigations` (2), `vhdmp`, `hyper-v-worker` y `kernel-event-tracing` (sin
+      reglas hoy). Verificado con `wevtutil el` en un Windows 11. La corrección va indexada por el
+      nombre erróneo, así que deja de actuar si pySigma lo arregla.
+    - En las condiciones propias de una regla, `Channel` es `EventData.Channel` si el evento lo trae
+      (en System 104, el registro borrado; 2 reglas). El pipeline y el prefiltro miran el canal de
+      System.
+    - `System/Keywords` se expone como `Keywords` (1 regla), con el criterio de choques de
+      `SYSTEM_KEYS`.
+    - El JSON provisional no cambia: ninguna de las 278 muestras cambia de resultado, y el efecto
+      está probado solo con eventos inventados.
+
 ## Dudas abiertas
 
+- `dns-server-analytic`: pySigma usa `Microsoft-Windows-DNS-Server/Analytical` y Windows Server
+  parece registrar `Microsoft-Windows-DNSServer/Analytical` (1 regla). Falta comprobarlo en un
+  Windows Server con ese rol (decisión 50).
 - El autor de los commits locales lleva un correo personal: hay que decidir antes del primer push
   si se reescribe con la dirección `noreply` de GitHub.
 - Nombre público: ya existe un repositorio GitHub `sigmabench` de otro autor (benchmark de
