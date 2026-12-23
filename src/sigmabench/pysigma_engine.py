@@ -48,6 +48,7 @@ from sigma.pipelines.windows.windows import (
 from sigma.processing.pipeline import ProcessingPipeline
 from sigma.rule import SigmaRule, SigmaStatus
 
+from sigmabench.files import walk_files
 from sigmabench.labeling import labels_from_sigma_tags
 from sigmabench.models import Event, ExcludedRule, RuleInfo, VariantFailure, clean_author
 from sigmabench.sigma_eval import (
@@ -278,7 +279,7 @@ class PySigmaEngine:
         seen: dict[str, str] = {}  # id -> fuente de la regla evaluada
         pipelines = _pipelines()
         paths = sorted(
-            (p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in _SUFFIXES),
+            (p for p in walk_files(root) if p.suffix.lower() in _SUFFIXES),
             key=lambda p: p.relative_to(root).as_posix(),
         )
         for path in paths:

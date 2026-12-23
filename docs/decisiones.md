@@ -697,6 +697,17 @@ revisión Opus.**
     - No implica publicar: no hay etiqueta ni versión publicada. Los informes de `docs/resultados/`
       conservan la suya, 0.1.0.
 
+61. **Los enlaces a directorios y las uniones NTFS no se recorren en ninguna entrada (2026-12-23).**
+    - En Windows, `Path.rglob` entra en las uniones: con una que apunta a su propio directorio, un
+      fichero contaba como 64, y con dos el recorrido no terminaba. Contradecía la decisión 58 y
+      afectaba también a `--samples` y `--rules`. En POSIX el recorrido no cambia, salvo
+      que el motor de juguete, como ya hacía `pysigma-ast`, pasa por alto un directorio o un enlace
+      roto con nombre `.json` en `--rules`, que antes era salida 2.
+    - Un aviso en stderr dice cuántos enlaces quedan fuera y qué subdirectorios no se pueden leer, que
+      antes se omitían en silencio. El informe no los recoge y el código de salida no cambia.
+    - Pendiente del mantenedor: si un subdirectorio ilegible debe ser un error (salida 2) en lugar de
+      un aviso.
+
 ## Dudas abiertas
 
 - `dns-server-analytic`: pySigma usa `Microsoft-Windows-DNS-Server/Analytical` y Windows Server

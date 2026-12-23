@@ -273,3 +273,8 @@ No encontró errores. Los que hubo salieron de dos revisiones independientes: un
 pedir varios GB de memoria y la huella de `--benign` cargaba cada fichero entero. Una tercera
 revisión, de esos arreglos, encontró que el primer tope no contaba la longitud de las rutas. Límites: cuatro
 semillas y un minuto escaso cada una, solo en Linux.
+
+Una revisión posterior en Windows (2026-12-23) encontró que las uniones NTFS se recorrían y que un
+subdirectorio ilegible se omitía en silencio (decisión 61). Allí las pruebas usan uniones, que no
+piden privilegios; las de enlaces simbólicos a ficheros se siguen saltando. El fuzzing no se ha
+repetido en Windows.

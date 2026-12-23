@@ -39,6 +39,7 @@ muestras + etiquetas -> [lector] -> eventos (dicts) -> [motor] -> reglas dispara
 | `models.py` | `Sample`, `RuleInfo`, `ExcludedRule`, `VariantFailure`, `Event`. | ninguna |
 | `runner.py` | Aplica lector y motor a cada muestra; un fichero ilegible queda con `error` y no aborta. Recoge registros saltados y disparos por variante; avisa del progreso. | ninguna |
 | `metrics.py` | Calcula las métricas por etiqueta y por regla, el desglose por origen/status/level y los registros saltados. | ninguna |
+| `files.py` | Recorre los directorios de entrada sin entrar en enlaces ni uniones NTFS, y dice qué queda fuera. | ninguna |
 | `report.py` | Construye el informe (dict), lo serializa a JSON y a Markdown; huellas SHA-256; atribución. | ninguna |
 | `compare_input.py` | Lee y valida un `report.json` ajeno para `compare` (decisión 55). | ninguna |
 | `compare.py` | Compara dos informes ya validados: detecciones, reglas, avisos y conclusión. | ninguna |
@@ -567,7 +568,7 @@ repetirla y comparar los dos JSON y los dos Markdown byte a byte (decisión 24).
 
 `tests/test_reproducibilidad.py` (decisión 40) comprueba, con el motor de juguete y con
 `pysigma-ast` sobre las reglas de prueba, que el JSON y el Markdown salen idénticos byte a byte
-aunque cambien el orden en que el sistema de ficheros devuelve las entradas (`rglob`
+aunque cambien el orden en que el sistema de ficheros devuelve las entradas (recorrido
 barajado), el directorio de trabajo, `TZ` y la configuración regional, `PYTHONHASHSEED` (la CLI
 en dos subprocesos) y la forma de la ruta de `--rules`/`--samples` (relativa, absoluta o con `..`).
 

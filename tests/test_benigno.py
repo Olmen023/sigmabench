@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -39,6 +41,16 @@ SECURITY_LOGON = "00000000-0000-4000-8000-000000000002"
 SYSMON_WHOAMI = {"Channel": SYSMON, "EventID": 1, "Image": WHOAMI_EXE}
 AUDIT_WHOAMI = {"Channel": "Security", "EventID": 4688, "NewProcessName": WHOAMI_EXE}
 LOGON = {"Channel": "Security", "EventID": 4624, "LogonType": 10}
+
+
+def _link_dir(link: Path, target: Path) -> None:
+    """Enlace a un directorio: en Windows, una unión NTFS, que no pide privilegios."""
+    if sys.platform == "win32":
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
 
 
 def _write(root: Path, files: dict[str, object]) -> Path:
@@ -284,7 +296,6 @@ def test_solape(
     assert "se solapan" in err
 
 
-@pytest.mark.skipif(os.name == "nt", reason="crear enlaces pide privilegios en Windows")
 @pytest.mark.parametrize("link_to", ["m", "m/dentro", "m/dentro/b.json"])
 def test_solape_por_enlace(
     link_to: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -293,10 +304,13 @@ def test_solape_por_enlace(
     target = tmp_path / link_to
     if target.is_dir():
         link = tmp_path / "enlace"
-        link.symlink_to(target, target_is_directory=True)
+        _link_dir(link, target)
     else:
         link = _write(tmp_path / "con_enlace", {})
-        (link / "b.json").symlink_to(target)
+        try:
+            (link / "b.json").symlink_to(target)
+        except OSError:
+            pytest.skip("el sistema no deja crear enlaces")
     assert "se solapan" in _fails(tmp_path, capsys, link, tmp_path / "m")
 
 
@@ -307,7 +321,8 @@ def test_markdown_con_rutas_y_titulos_hostiles(tmp_path: Path) -> None:
         {"r.json": {"id": "r|`1", "title": title, "detection": {"EventID": 1}}},
     )
     samples = _write(tmp_path / "muestras", {"a.json": []})
-    benign = _write(tmp_path / "b", {"x|<b>`[c].json": [{"EventID": 1}], "y`<i>.json": "{"})
+    # En disco, solo nombres que también admite Windows (no deja usar «|», «<» ni «>»).
+    benign = _write(tmp_path / "b", {"x`[c](u).json": [{"EventID": 1}], "y`[i](u).json": "{"})
     out = tmp_path / "out"
     assert _cli(out, "--benign", str(benign), rules=rules, samples=samples) == 0
     section = _section(_md(out) + "\n## fin")
@@ -315,7 +330,17 @@ def test_markdown_con_rutas_y_titulos_hostiles(tmp_path: Path) -> None:
     assert "a\\|b \\<img src=x> \\[y](http://z) ## Falso" in row
     assert "<img" not in section.replace("\\<img", "")
     assert "\n## Falso" not in section
+    assert "- ``y`[i](u).json``: JSONDecodeError" in section
+    # El resto de nombres, válidos en Linux, van directos al Markdown: se prueban en todas partes.
+    data = _json(out)
+    paths = ["x|<b>`[c].json", "y`<i>.json", "z\n## Falso.json"]
+    row_file = next(f for f in data["benign"]["files"] if f["error"])
+    data["benign"]["files"] = [{**row_file, "path": path} for path in paths]
+    section = _section(to_markdown(data) + "\n## fin")
+    assert "- ``x|<b>`[c].json``: JSONDecodeError" in section
     assert "- ``y`<i>.json``: JSONDecodeError" in section
+    assert "- `z ## Falso.json`: JSONDecodeError" in section
+    assert "\n## Falso" not in section
 
 
 # --- motor pysigma-ast ------------------------------------------------------------------------
@@ -418,13 +443,59 @@ def test_subdirectorio_enlazado_se_avisa(
     other = _write(tmp_path / "otro", {"c.json": [{"EventID": 1}]})
     assert _cli(tmp_path / "s1", "--benign", str(benign)) == 0
     assert "son enlaces" not in capsys.readouterr().err
-    try:
-        (benign / "enlace").symlink_to(other, target_is_directory=True)
-    except OSError:
-        pytest.skip("el sistema no deja crear enlaces")
+    _link_dir(benign / "enlace", other)
+    _link_dir(benign / "ciclo", benign)
     assert _cli(tmp_path / "s2", "--benign", str(benign)) == 0
-    assert "1 subdirectorios son enlaces" in capsys.readouterr().err
+    assert "aviso: --benign: 2 subdirectorios son enlaces" in capsys.readouterr().err
     assert _json(tmp_path / "s1") == _json(tmp_path / "s2")
+
+
+@pytest.mark.parametrize(
+    ("engine", "source", "link"),
+    [("toy", FIXTURES / "rules", "ciclo.json"), ("pysigma-ast", SIGMA_RULES, "ciclo.yml")],
+)
+def test_enlaces_en_muestras_y_reglas_no_se_recorren(
+    engine: str, source: Path, link: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rules = Path(shutil.copytree(source, tmp_path / "r"))
+    samples = _write(tmp_path / "m", {"Discovery/a.json": [{"EventID": 1}]})
+    assert _cli(tmp_path / "s1", "--engine", engine, rules=rules, samples=samples) == 0
+    assert "aviso" not in capsys.readouterr().err
+    # Con extensión de regla o de muestra: tampoco se toman por ficheros.
+    _link_dir(rules / link, rules)
+    _link_dir(samples / "ciclo.json", samples)
+    assert _cli(tmp_path / "s2", "--engine", engine, rules=rules, samples=samples) == 0
+    err = capsys.readouterr().err
+    assert "aviso: --rules: 1 subdirectorios son enlaces" in err
+    assert "aviso: --samples: 1 subdirectorios son enlaces" in err
+    assert _json(tmp_path / "s1") == _json(tmp_path / "s2")
+    assert main(["labels", "--samples", str(samples)]) == 0
+    captured = capsys.readouterr()
+    assert "aviso: --samples: 1 subdirectorios son enlaces" in captured.err
+    assert "a.json" in captured.out and "ciclo" not in captured.out
+
+
+def test_subdirectorio_ilegible_se_avisa(
+    benign: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Se simula la denegación: quitar permisos no afecta a root ni funciona igual en Windows.
+    real = os.scandir
+
+    def scandir(path: Any) -> Any:
+        if Path(path).name == "Discovery":
+            raise PermissionError(13, "denegado", str(path))
+        return real(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+    out = tmp_path / "out"
+    assert _cli(out, "--benign", str(benign)) == 0
+    err = capsys.readouterr().err
+    assert "aviso: --benign: 1 subdirectorios no se pueden leer y se omiten: Discovery" in err
+    assert str(tmp_path) not in err
+    assert [f["path"] for f in _json(out)["benign"]["files"]] == ["b.json", "roto.json"]
 
 
 def test_nombre_no_utf8_se_dice_antes_de_evaluar(
@@ -475,9 +546,6 @@ def test_solo_un_subdirectorio_enlazado_dice_por_que_no_hay_ficheros(
 ) -> None:
     other = _write(tmp_path / "otro", {"c.json": [{"EventID": 1}]})
     logs = _write(tmp_path / "b", {})
-    try:
-        (logs / "enlace").symlink_to(other, target_is_directory=True)
-    except OSError:
-        pytest.skip("el sistema no deja crear enlaces")
+    _link_dir(logs / "enlace", other)
     err = _fails(tmp_path, capsys, logs)
     assert "1 subdirectorios son enlaces" in err and "no hay ningún fichero" in err

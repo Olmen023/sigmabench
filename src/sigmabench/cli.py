@@ -19,6 +19,7 @@ from sigmabench import __version__
 from sigmabench.compare import compare_reports
 from sigmabench.compare_input import load_report
 from sigmabench.compare_report import comparison_markdown
+from sigmabench.files import unvisited_dirs
 from sigmabench.interfaces import (
     EventReader,
     ReportsExclusions,
@@ -183,6 +184,23 @@ def _inside(path: Path, root: Path) -> bool:
     return any(p.samefile(root) for p in (real, *real.parents))
 
 
+def _warn_unvisited(option: str, root: Path) -> None:
+    """Avisa de los subdirectorios que quedan fuera: el informe no los menciona."""
+    linked, unreadable = unvisited_dirs(root.resolve())
+    if linked:
+        print(
+            f"aviso: {option}: {len(linked)} subdirectorios son enlaces y no se recorren",
+            file=sys.stderr,
+        )
+    if unreadable:
+        shown = ", ".join(unreadable[:10]) + (", ..." if len(unreadable) > 10 else "")
+        print(
+            f"aviso: {option}: {len(unreadable)} subdirectorios no se pueden leer y se omiten: "
+            f"{shown}",
+            file=sys.stderr,
+        )
+
+
 def _file_ids(samples: list[Sample]) -> set[tuple[int, int]]:
     """Identidad de cada fichero, la misma por cualquier enlace, también duro."""
     return {(st.st_dev, st.st_ino) for st in (s.path.stat() for s in samples)}
@@ -206,12 +224,7 @@ def _benign_samples(benign: Path, samples: Path, reader: EventReader) -> list[Sa
         raise ValueError(
             "--benign y --samples se solapan (el mismo directorio o fichero, o uno dentro del otro)"
         )
-    linked = sum(p.is_symlink() and p.is_dir() for p in benign.resolve().rglob("*"))
-    if linked:
-        print(
-            f"aviso: --benign: {linked} subdirectorios son enlaces y no se recorren",
-            file=sys.stderr,
-        )
+    _warn_unvisited("--benign", benign)
     if not found:
         raise ValueError(
             f"--benign: no hay ningún fichero del lector {reader.name} "
@@ -262,6 +275,7 @@ def _describe_error(exc: Exception) -> str:
 def _cmd_labels(args: argparse.Namespace) -> int:
     reader = READERS[args.reader]()
     _require_dir(args.samples)
+    _warn_unvisited("--samples", args.samples)
     sidecar = load_sidecar(args.labels) if args.labels else None
     samples = discover_samples(args.samples, reader.extensions, sidecar)
     _warn_missing(samples, sidecar)
@@ -358,6 +372,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
     reader = READERS[args.reader]()
     _require_dir(args.rules)
     _require_dir(args.samples)
+    _warn_unvisited("--rules", args.rules)
+    _warn_unvisited("--samples", args.samples)
     benign_files = (
         None if args.benign is None else _benign_samples(args.benign, args.samples, reader)
     )

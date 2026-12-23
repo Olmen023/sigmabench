@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from sigmabench.files import walk_files
 from sigmabench.models import RuleInfo, Sample
 
 TACTICS: frozenset[str] = frozenset(
@@ -205,10 +206,10 @@ def discover_samples(
     exts = {e.lower() for e in extensions}
     root = samples_dir.resolve()
     # Orden por la ruta en texto: WindowsPath compara sin mayúsculas y daría otro orden que POSIX.
-    paths = sorted(root.rglob("*"), key=lambda p: p.relative_to(root).as_posix())
+    paths = sorted(walk_files(root), key=lambda p: p.relative_to(root).as_posix())
     samples: list[Sample] = []
     for p in paths:
-        if not p.is_file() or p.suffix.lower() not in exts:
+        if p.suffix.lower() not in exts:
             continue
         rel = p.relative_to(root).as_posix()
         if sidecar is None:

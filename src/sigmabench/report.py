@@ -13,6 +13,7 @@ from typing import Any
 from urllib.parse import quote
 
 from sigmabench import __version__
+from sigmabench.files import walk_files
 from sigmabench.labeling import TACTIC_EQUIVALENCES, Sidecar
 from sigmabench.metrics import BREAKDOWN_FIELDS, Metrics, compute_benign
 from sigmabench.models import ExcludedRule, RuleInfo, Sample, VariantFailure
@@ -95,8 +96,8 @@ def digest_files(root: Path, suffixes: Iterable[str]) -> str:
     h = hashlib.sha256()
     base = root.resolve()
     # Orden por la ruta en texto POSIX, igual en Windows y Linux (WindowsPath ignora mayúsculas).
-    for p in sorted(base.rglob("*"), key=lambda q: q.relative_to(base).as_posix()):
-        if p.is_file() and p.suffix.lower() in sufs:
+    for p in sorted(walk_files(base), key=lambda q: q.relative_to(base).as_posix()):
+        if p.suffix.lower() in sufs:
             _feed(h, p.relative_to(base).as_posix(), p)
     return h.hexdigest()
 

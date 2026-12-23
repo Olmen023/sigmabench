@@ -22,6 +22,13 @@ All notable changes are listed here. The format follows
 - CI actions updated to Node 24 (`actions/checkout` v6.1.0, `astral-sh/setup-uv` v8.3.2), still pinned
   by commit.
 
+### Fixed
+
+- On Windows, NTFS junctions inside `--rules`, `--samples` or `--benign` were followed: files were
+  counted more than once and two junctions to a parent folder could make the scan endless. They are
+  now skipped, like symbolic links to folders.
+- Skipped links and subfolders that cannot be read are now reported on stderr.
+
 ## [0.1.0] - unreleased
 
 First version.
