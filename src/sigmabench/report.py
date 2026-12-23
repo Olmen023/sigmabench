@@ -7,26 +7,46 @@ import json
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
 from sigmabench import __version__
+from sigmabench.files import walk_files
 from sigmabench.labeling import TACTIC_EQUIVALENCES, Sidecar
-from sigmabench.metrics import BREAKDOWN_FIELDS, Metrics
-from sigmabench.models import ExcludedRule, RuleInfo, VariantFailure
+from sigmabench.metrics import BREAKDOWN_FIELDS, Metrics, compute_benign
+from sigmabench.models import ExcludedRule, RuleInfo, Sample, VariantFailure
 from sigmabench.runner import RunResult
 
 SCHEMA_VERSION = "2.2"
+# Con `--benign`: claves nuevas, así que sube la versión menor. Sin la opción no cambia nada.
+BENIGN_SCHEMA_VERSION = "2.3"
 TOY_ENGINE = "toy"
+
+NO_BENIGN_LIMITATION = (
+    "No hay corpus benigno (inputs.benign_corpus es null): no se mide la tasa real de falsos "
+    "positivos ni la precisión."
+)
+# Sustituyen a la anterior cuando se usa `--benign`.
+BENIGN_LIMITATIONS: tuple[str, ...] = (
+    "Los registros benignos (benign, inputs.benign_corpus) los aporta el usuario y no se "
+    "verifica que sean benignos: un disparo en ellos puede ser un positivo real.",
+    "El conjunto de registros benignos no es representativo de ningún entorno: no hay tasa de "
+    "falsos positivos ni precisión.",
+    "Cero disparos en los registros benignos no prueba que la regla sea silenciosa: puede no "
+    "haber en ellos eventos de su logsource.",
+    "Un disparo fuera de la etiqueta en las muestras (off_target sigue sin ser un falso "
+    "positivo) no cambia por aportar registros benignos.",
+    "La parte de los registros benignos nunca es un resultado oficial.",
+)
 
 LIMITATIONS: tuple[str, ...] = (
     "Un disparo fuera de la etiqueta esperada (off_target) NO es un falso positivo "
     "demostrado: las muestras son ataques, no tráfico benigno, y un mismo ataque puede "
     "ejercitar varias técnicas. off_target_rate = off_target / off_target_opportunities es "
     "solo una señal de ruido o de solapamiento, no una tasa de falsos positivos.",
-    "No hay corpus benigno (inputs.benign_corpus es null): no se mide la tasa real de falsos "
-    "positivos ni la precisión.",
+    NO_BENIGN_LIMITATION,
     "Un informe con labels_status 'draft' no es un resultado oficial: las etiquetas aún no "
     "están congeladas ni firmadas por el mantenedor.",
     "'detectada' significa que una regla con la etiqueta correcta dispara en alguna muestra "
@@ -61,16 +81,35 @@ ENGINE_LIMITATIONS: tuple[str, ...] = (
 SIGMAHQ_URL = "https://github.com/SigmaHQ/sigma"
 
 
+def _feed(h: hashlib._Hash, rel: str, path: Path) -> None:
+    """Añade (ruta, contenido). Por bloques: un registro puede no caber en memoria."""
+    h.update(rel.encode("utf-8") + b"\0")
+    with path.open("rb") as fh:
+        while block := fh.read(1 << 20):
+            h.update(block)
+    h.update(b"\0")
+
+
 def digest_files(root: Path, suffixes: Iterable[str]) -> str:
     """SHA-256 sobre (ruta relativa, contenido) de los ficheros con esos sufijos, ordenados."""
     sufs = {s.lower() for s in suffixes}
     h = hashlib.sha256()
     base = root.resolve()
     # Orden por la ruta en texto POSIX, igual en Windows y Linux (WindowsPath ignora mayúsculas).
-    for p in sorted(base.rglob("*"), key=lambda q: q.relative_to(base).as_posix()):
-        if p.is_file() and p.suffix.lower() in sufs:
-            h.update(p.relative_to(base).as_posix().encode("utf-8") + b"\0")
-            h.update(p.read_bytes() + b"\0")
+    for p in sorted(walk_files(base), key=lambda q: q.relative_to(base).as_posix()):
+        if p.suffix.lower() in sufs:
+            _feed(h, p.relative_to(base).as_posix(), p)
+    return h.hexdigest()
+
+
+def digest_samples(samples: Iterable[Sample]) -> str:
+    """Como `digest_files`, de una lista ya hecha. Un fichero ilegible entra con una marca."""
+    h = hashlib.sha256()
+    for s in samples:
+        try:
+            _feed(h, s.rel_path, s.path)
+        except OSError:
+            h.update(b"\1")
     return h.hexdigest()
 
 
@@ -228,6 +267,51 @@ def _variant_failed(
     }
 
 
+@dataclass(frozen=True)
+class BenignCorpus:
+    """Ejecución sobre los registros que el usuario declara benignos y sus huellas."""
+
+    run: RunResult
+    files_digest: str
+    content_digest: str
+
+
+def _benign_inputs(benign: BenignCorpus) -> dict[str, Any]:
+    return {
+        "files_count": len(benign.run.samples),
+        "events": sum(r.event_count for r in benign.run.samples if r.error is None),
+        "files_digest_sha256": benign.files_digest,
+        "content_digest_sha256": benign.content_digest,
+    }
+
+
+def _benign(benign: BenignCorpus) -> dict[str, Any]:
+    results = benign.run.samples
+    rules = compute_benign(benign.run)
+    return {
+        "summary": {
+            "files": len(results),
+            "files_errored": sum(r.error is not None for r in results),
+            "events": sum(r.event_count for r in results if r.error is None),
+            "records_skipped": sum(r.records_skipped for r in results),
+            "rules_fired": len(rules),
+        },
+        "files": [
+            {
+                "path": r.sample.rel_path,
+                "events": r.event_count,
+                "records_skipped": r.records_skipped,
+                "error": r.error,
+            }
+            for r in sorted(results, key=lambda r: r.sample.rel_path)
+        ],
+        "rules": [
+            {"rule_id": m.rule_id, "files": m.files, "events": m.events, "variants": m.variants}
+            for m in rules
+        ],
+    }
+
+
 def build_report(
     run: RunResult,
     metrics: Metrics,
@@ -242,16 +326,20 @@ def build_report(
     declared_meta: Mapping[str, str] | None = None,
     variant_a_failed: Sequence[VariantFailure] | None = None,
     variant_b_failed: Sequence[VariantFailure] | None = None,
+    benign: BenignCorpus | None = None,
 ) -> dict[str, Any]:
     info = {r.rule_id: r for r in run.rules}
     commit = _rules_commit(engine, declared_meta)
     td, tt = metrics.technique_coverage
     cd, ct = metrics.tactic_coverage
     limitations = list(LIMITATIONS)
+    if benign is not None:
+        i = limitations.index(NO_BENIGN_LIMITATION)
+        limitations[i : i + 1] = BENIGN_LIMITATIONS
     if engine != TOY_ENGINE:
         limitations += [*ENGINE_LIMITATIONS, *attribution(declared_meta)]
-    return {
-        "schema_version": SCHEMA_VERSION,
+    report: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION if benign is None else BENIGN_SCHEMA_VERSION,
         "tool": {"name": "sigmabench", "version": __version__},
         "engine": engine,
         "reader": reader,
@@ -273,7 +361,8 @@ def build_report(
                 if sidecar
                 else None
             ),
-            "benign_corpus": None,  # no se mide la tasa de falsos positivos
+            # Solo con --benign; nunca hay tasa de falsos positivos.
+            "benign_corpus": None if benign is None else _benign_inputs(benign),
             # Tabla de equivalencias de tácticas aplicada al comparar regla y muestra (decisión 26).
             "tactic_equivalences": {k: sorted(v) for k, v in sorted(TACTIC_EQUIVALENCES.items())},
             "versions": dict(sorted((versions or {}).items())),
@@ -346,6 +435,9 @@ def build_report(
         ],
         "limitations": limitations,
     }
+    if benign is not None:
+        report["benign"] = _benign(benign)
+    return report
 
 
 def to_json(report: dict[str, Any]) -> str:
@@ -490,6 +582,14 @@ def _inputs_lines(report: dict[str, Any]) -> list[str]:
         f"({s['records_skipped']} registros ilegibles saltados)",
         f"- Etiquetas: {_labels_line(inp)}",
     ]
+    corpus = inp["benign_corpus"]
+    if corpus is not None:
+        lines.append(
+            f"- Registros benignos (aportados por el usuario): {corpus['files_count']} ficheros, "
+            f"{corpus['events']} eventos (sha256 de las rutas "
+            f"`{corpus['files_digest_sha256'][:12]}`, del contenido "
+            f"`{corpus['content_digest_sha256'][:12]}`)"
+        )
     lines += _equivalence_lines(inp.get("tactic_equivalences") or {})
     if inp["declared_meta"]:
         lines.append(
@@ -513,13 +613,12 @@ def _breakdown_lines(breakdown: dict[str, dict[str, dict[str, int]]] | None) -> 
     return lines
 
 
-def _variant_cell(variants: dict[str, dict[str, int] | None] | None) -> str:
+def _variant_cell(variants: dict[str, dict[str, int] | None] | None, unit: str = "samples") -> str:
     """`A: 1/3 · B: —`; «—» es una variante que la regla no tiene (no una que no dispara)."""
     if variants is None:
         return "-"
     cells = [
-        f"{v}: —" if c is None else f"{v}: {c['samples']}/{c['events']}"
-        for v, c in variants.items()
+        f"{v}: —" if c is None else f"{v}: {c[unit]}/{c['events']}" for v, c in variants.items()
     ]
     return " · ".join(cells) or "-"
 
@@ -569,6 +668,49 @@ def _variant_comparison_lines(fired: list[dict[str, Any]]) -> list[str]:
         if rest > 0:
             shown += f" (y {rest} más)"
         lines.append(f"| {name} | {len(ordered)} | {shown} |")
+    return lines
+
+
+def _benign_lines(report: dict[str, Any]) -> list[str]:
+    """Sección de `--benign`: qué reglas disparan y en cuánto, sin tasas ni veredictos."""
+    benign = report["benign"]
+    toy = report["engine"] == TOY_ENGINE
+    s = benign["summary"]
+    lines = [
+        "",
+        "## Registros benignos aportados por el usuario",
+        "",
+        "> Que sean benignos lo declara el usuario y no se verifica: un disparo puede ser un "
+        "positivo real. No son representativos (no dan tasas ni precisión) y una regla sin "
+        "disparos no queda probada como silenciosa. No es un resultado oficial.",
+        "",
+        f"Ficheros: {s['files']} (con error {s['files_errored']}); eventos: {s['events']}; "
+        f"registros ilegibles saltados: {s['records_skipped']}; reglas que disparan: "
+        f"{s['rules_fired']}.",
+        "",
+    ]
+    if benign["rules"]:
+        info = {r["rule_id"]: r for r in report["rules"]}
+        header = "| Regla | Título |"
+        rule = "|---|---|"
+        if not toy:  # atribución DRL (decisión 31)
+            header += " Autor | Fichero |"
+            rule += "---|---|"
+        lines += [header + " Ficheros | Eventos | Variantes |", rule + "---:|---:|---|"]
+        for b in benign["rules"]:
+            r = info[b["rule_id"]]
+            row = f"| {_id(b['rule_id'])} | {_cell(r['title'])} |"
+            if not toy:
+                author = "-" if r["author"] is None else _cell(r["author"])
+                row += f" {author} | {_source_cell(r['source'], r['url'])} |"
+            row += f" {b['files']} | {b['events']} | {_variant_cell(b['variants'], 'files')} |"
+            lines.append(row)
+    else:
+        lines.append("Ninguna regla dispara.")
+    errored = [x for x in benign["files"] if x["error"]]
+    if errored:
+        lines += ["", "Ficheros con error:", ""]
+        lines += [f"- {_code(x['path'])}: {_cell(x['error'])}" for x in errored]
     return lines
 
 
@@ -649,6 +791,8 @@ def to_markdown(report: dict[str, Any]) -> str:
         lines.append(row)
     if with_variants and not toy:
         lines += _variant_comparison_lines(fired)
+    if "benign" in report:
+        lines += _benign_lines(report)
     errored = [x for x in report["samples"] if x["error"]]
     if errored:
         lines += ["", "## Muestras con error", ""]

@@ -21,6 +21,7 @@ from typing import Any
 import pytest
 
 from sigmabench.cli import main
+from sigmabench.files import walk_files
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 SRC = Path(__file__).resolve().parents[1] / "src"
@@ -58,9 +59,11 @@ def baseline(request: pytest.FixtureRequest, tmp_path: Path) -> tuple[str, Path,
 def _shuffled(original: Any, seed: int) -> Any:
     rnd = random.Random(seed)
 
-    def wrapper(self: Path, *args: Any, **kwargs: Any) -> Iterator[Path]:
+    def wrapper(self: Path, *args: Any, **kwargs: Any) -> Iterator[Any]:
         items = list(original(self, *args, **kwargs))
         rnd.shuffle(items)
+        for _, _, names in items:
+            rnd.shuffle(names)
         return iter(items)
 
     return wrapper
@@ -74,10 +77,10 @@ def test_orden_del_sistema_de_ficheros(
     seed: int,
 ) -> None:
     engine, rules, js, md = baseline
-    monkeypatch.setattr(Path, "rglob", _shuffled(Path.rglob, seed))
+    natural = [p.name for p in walk_files(SAMPLES)]
+    monkeypatch.setattr(Path, "walk", _shuffled(Path.walk, seed))
     # El barajado de verdad cambia el orden (si no, la prueba no probaría nada).
-    natural = [p.name for p in SAMPLES.rglob("*")]
-    assert any([p.name for p in SAMPLES.rglob("*")] != natural for _ in range(5))
+    assert any([p.name for p in walk_files(SAMPLES)] != natural for _ in range(5))
     assert _report(engine, rules, SAMPLES, tmp_path / "shuffled") == (js, md)
 
 

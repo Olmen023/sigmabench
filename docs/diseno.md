@@ -39,8 +39,13 @@ muestras + etiquetas -> [lector] -> eventos (dicts) -> [motor] -> reglas dispara
 | `models.py` | `Sample`, `RuleInfo`, `ExcludedRule`, `VariantFailure`, `Event`. | ninguna |
 | `runner.py` | Aplica lector y motor a cada muestra; un fichero ilegible queda con `error` y no aborta. Recoge registros saltados y disparos por variante; avisa del progreso. | ninguna |
 | `metrics.py` | Calcula las métricas por etiqueta y por regla, el desglose por origen/status/level y los registros saltados. | ninguna |
+| `files.py` | Recorre los directorios de entrada sin entrar en enlaces ni uniones NTFS, y dice qué queda fuera. | ninguna |
 | `report.py` | Construye el informe (dict), lo serializa a JSON y a Markdown; huellas SHA-256; atribución. | ninguna |
-| `cli.py` | `sigmabench run` y `sigmabench labels` (argparse); `--inputs-meta`; versiones. | ninguna directa (importa los adaptadores) |
+| `compare_input.py` | Lee y valida un `report.json` ajeno para `compare` (decisión 55). | ninguna |
+| `compare.py` | Compara dos informes ya validados: detecciones, reglas, avisos y conclusión. | ninguna |
+| `compare_report.py` | Markdown de la comparación. | ninguna |
+| `navigator.py` | Capa de ATT&CK Navigator a partir de un `report.json` (decisión 59). | ninguna |
+| `cli.py` | `sigmabench run`, `labels`, `compare` y `navigator` (argparse); `--inputs-meta`; versiones. | ninguna directa (importa los adaptadores) |
 | `toy.py` | Evaluador de juguete y lector JSON, solo para pruebas. No es Sigma. | ninguna |
 | `sigma_eval.py` | Compila condiciones del AST de pySigma a predicados (decisión 19). | `pysigma` |
 | `pysigma_engine.py` | Motor `pysigma-ast`: carga, exclusiones con motivo, variantes A/B, fallos por variante y prefiltro (decisiones 18, 20, 24, 28 y 29). | `pysigma`, pipelines |
@@ -54,8 +59,11 @@ Los adaptadores reales se registran en `ENGINES` (`toy`, `pysigma-ast`) y `READE
 ```
 sigmabench run --rules <reglas> --samples <conjunto> [--labels <algo>.labels.json] \
     [--engine toy|pysigma-ast] [--reader json|evtx] [--inputs-meta <meta.json>] \
+    [--benign <registros>] \
     [--out <dir>] [--format json|md|both]
 sigmabench labels --samples <conjunto> [--labels <algo>.labels.json] [--reader json|evtx]
+sigmabench compare <antes.json> <despues.json> [--out <dir>] [--format json|md|both] [--fail-on-lost]
+sigmabench navigator <informe.json> [--out <dir>] [--attack-version <N>]
 ```
 
 - Por defecto, `--engine toy`, `--reader json` y `--format both`. Con `--out` se escriben
@@ -63,9 +71,11 @@ sigmabench labels --samples <conjunto> [--labels <algo>.labels.json] [--reader j
   `informe escrito en <dir>`. Sin `--out` el informe va a stdout: el Markdown con `--format md` y
   el JSON en otro caso (también con `both`).
 - `labels` lista cada muestra con sus etiquetas deducidas (`ruta<TAB>etiquetas`).
-- Códigos de salida: 0 si termina; 2 si falta una dependencia opcional (`falta sigma`/`falta
+- `compare` se describe en «Comparación de dos informes».
+- Códigos de salida: 0 si termina; 3 si `compare --fail-on-lost` encuentra muestras que dejan de
+  detectarse; 2 si falta una dependencia opcional (`falta sigma`/`falta
   evtx`), si una entrada no es válida (directorio inexistente, sidecar, `--inputs-meta`, regla de
-  juguete o `--rules` que no es la raíz de la release con `rules_commit`: `OSError`, `ValueError`
+  juguete, un informe de `compare` o `--rules` que no es la raíz de la release con `rules_commit`: `OSError`, `ValueError`
   o `KeyError`, con un mensaje sin rutas absolutas) o si los argumentos no son válidos
   (argparse). Una muestra ilegible no cambia el código: queda con `error` en el informe.
 
@@ -273,7 +283,7 @@ el campo).
 - `off_target` NO es una tasa de falsos positivos. Las muestras son ataques: una regla puede
   disparar con razón en una muestra etiquetada con otra técnica (ataques multitécnica, técnicas
   encadenadas, etiqueta incompleta). Es una señal de ruido o solapamiento.
-- No hay corpus benigno (`inputs.benign_corpus` es siempre `null`), así que no hay falsos
+- No hay corpus benigno (`inputs.benign_corpus` es `null` salvo con `--benign`, cuyos registros aporta el usuario), así que no hay falsos
   positivos reales ni precisión. Para eso haría falta un conjunto de logs benignos del mismo tipo.
 - Un informe con `labels_status` `draft` no es un resultado oficial.
 - `detected` solo dice que una regla con la etiqueta correcta dispara en alguna muestra con esa
@@ -331,7 +341,7 @@ Ejemplo del motor de juguete (sin atribución ni enlaces; más abajo, lo que añ
 ```json
 {
   "schema_version": "2.2",
-  "tool": {"name": "sigmabench", "version": "0.1.0"},
+  "tool": {"name": "sigmabench", "version": "0.2.0"},
   "engine": "toy",
   "reader": "json",
   "inputs": {
@@ -344,7 +354,7 @@ Ejemplo del motor de juguete (sin atribución ni enlaces; más abajo, lo que añ
     "labels_status": null,                // con sidecar: "draft" | "frozen"
     "labels_dataset_commit": null,        // con sidecar: 40 hex
     "samples_missing_from_labels": null,  // con sidecar: nº de muestras ausentes
-    "benign_corpus": null,                // siempre null: no se mide la tasa de FP
+    "benign_corpus": null,                // null salvo con --benign (2.3)
     "tactic_equivalences": {              // tabla aplicada (decisión 26), simétrica
       "defense-evasion": ["defense-impairment", "stealth"],
       "defense-impairment": ["defense-evasion"], "stealth": ["defense-evasion"]
@@ -457,6 +467,23 @@ documento se recalculan `labels`, las cifras de `rules[]` y `summary` sin las re
 muestra por variante. Las reglas excluidas no llevan esas listas: no entran en ninguna métrica.
 Un lector del esquema 2.0 o 2.1 puede leer un informe 2.2 ignorando las claves que no conoce.
 
+La versión 2.3 solo la llevan los informes hechos con `--benign` (decisión 58); los demás siguen en la
+2.2. Cambia `inputs.benign_corpus` de `null` a `{"files_count", "events", "files_digest_sha256",
+"content_digest_sha256"}` (la primera huella, de las rutas; la segunda, también del contenido) y añade la
+clave raíz `benign`:
+
+```json
+{
+  "summary": {"files": 2, "files_errored": 0, "events": 40, "records_skipped": 0, "rules_fired": 1},
+  "files": [{"path": "equipo1/security.evtx", "events": 30, "records_skipped": 0, "error": null}],
+  "rules": [{"rule_id": "<uuid>", "files": 1, "events": 3,
+             "variants": {"A": {"files": 1, "events": 3}, "B": null}}]
+}
+```
+
+`benign.rules` solo lista las reglas que disparan, y `events` no cuenta los ficheros con error. Los
+textos de `limitations` sobre el corpus benigno cambian con la opción.
+
 Reglas de compatibilidad: añadir claves no sube la versión mayor (desde la 2.1, sube la menor);
 quitar o cambiar el significado de una clave sube la mayor. Las tasas son `null` cuando el
 denominador es 0; si no, van redondeadas a 4 decimales.
@@ -490,6 +517,48 @@ decisión 21 (motor `pysigma-ast`, lector `evtx`, solo por táctica y sin sideca
 resultado oficial y el README no lo cita como tal. Sustituye como vigente al del 2026-12-19; las diferencias,
 muestra a muestra, están en `resultados/2026-12-22-cambios.md`.
 
+## Comparación de dos informes (decisión 55)
+
+`compare` lee dos `report.json` de cualquier esquema 2.x y escribe un JSON con
+`"format": "sigmabench-compare/1"` y su Markdown. No evalúa nada: todo sale de los dos informes.
+
+| Clave | Contenido |
+|---|---|
+| `comparable`, `warnings` | Si solo cambian las reglas, y si no, qué más cambia: `esquema`, `herramienta`, `motor`, `lector`, `versiones`, `muestras`, `conjunto`, `lectura`, `etiquetas`, `equivalencias` o `sin_explicar`, con el valor de cada lado |
+| `conclusion` | `no_concluyente` si hay algún aviso; si no, `sin_cambios`, `sin_efecto` (cambian las reglas y nada más), `misma_deteccion`, `solo_ganancias`, `solo_perdidas` o `mixta` |
+| `provisional` | Si lo es cualquiera de los dos |
+| `inputs`, `totals` | Entradas y recuentos de cada informe; `rules_changed`: si cambia la huella de las reglas |
+| `labels` | Solo las etiquetas que cambian: cifras de antes y después, y muestras `gained` y `lost`, con la causa y las reglas que las detectan |
+| `samples` | `detection_gained` y `detection_lost`; muestras añadidas, retiradas, con otra etiqueta o leídas de otra forma; disparos que cambian |
+| `rules` | `added`, `removed`, `became_excluded`, `became_evaluated`, `exclusion_reason_changed` y `changed` (cifras, muestras o etiquetas); de las oportunidades fuera de etiqueta, solo un resumen |
+| `rules_cited`, `limitations` | Autor, título, ruta y enlace de cada regla citada; límites y licencia |
+
+- **Detección de una muestra.** Una regla detecta la etiqueta L en una muestra que la lleva si dispara
+  en ella y está en `detecting_rules` de L; si la muestra tiene técnicas, para una táctica se exige
+  además que esté en `detecting_rules` de alguna de esas técnicas. Da lo mismo que `metrics.py`, sin
+  necesitar las etiquetas de la regla, que faltan antes del esquema 2.2.
+- **Causa** de un cambio: `muestra` (solo está en un informe), `etiqueta`, `error` o `disparo`.
+- **Simetría.** Invertir el orden intercambia antes y después, y ganancias y pérdidas. De una regla
+  que está en los dos se citan la ruta y la atribución del segundo, y también su ID si antes no tenía.
+- **Entrada no confiable.** Tope de 64 MiB y de 100 millones de caracteres en las detecciones; se rechazan las claves repetidas, `NaN`, el JSON muy
+  anidado, los tipos inesperados, las etiquetas y enlaces con otro formato y los informes cuyas
+  cifras no salen de sus propias listas. Lo que no se usa se ignora.
+
+## Capa de ATT&CK Navigator (decisión 59)
+
+`navigator` lee un `report.json` con la misma validación que `compare` y escribe `navigator.json`
+(formato de capa 4.5) con una entrada por técnica que etiquete alguna muestra:
+
+| Estado | `score` | Cuándo |
+|---|---|---|
+| Detectada | 1 | `samples_detected` > 0 |
+| No detectada, con reglas | 0 | Alguna regla evaluada la declara (o a su técnica padre o subtécnica) y ninguna acierta en sus muestras |
+| No detectada, sin reglas | 0 | `rules_available` = 0 |
+| Sin medir | no lleva | Todas sus muestras dieron error |
+
+El comentario de cada técnica da los recuentos. No se citan reglas, así que la capa no necesita
+atribución.
+
 ## Reproducibilidad
 
 Mismo conjunto + mismas reglas + mismas etiquetas + misma versión de motor y lector => mismo
@@ -499,11 +568,10 @@ repetirla y comparar los dos JSON y los dos Markdown byte a byte (decisión 24).
 
 `tests/test_reproducibilidad.py` (decisión 40) comprueba, con el motor de juguete y con
 `pysigma-ast` sobre las reglas de prueba, que el JSON y el Markdown salen idénticos byte a byte
-aunque cambien el orden en que el sistema de ficheros devuelve las entradas (`rglob`
+aunque cambien el orden en que el sistema de ficheros devuelve las entradas (recorrido
 barajado), el directorio de trabajo, `TZ` y la configuración regional, `PYTHONHASHSEED` (la CLI
 en dos subprocesos) y la forma de la ruta de `--rules`/`--samples` (relativa, absoluta o con `..`).
 
 ## Fuera de alcance de este tramo
 
-Congelación del sidecar de técnicas, corpus benigno, comparación entre ejecuciones y publicación
-(el CI de `.github/workflows/ci.yml` existe, pero sus acciones aún no están fijadas por SHA).
+Congelación del sidecar de técnicas y corpus benigno.

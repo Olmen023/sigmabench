@@ -92,7 +92,7 @@ def _write_rule(root: Path, name: str, **fields: Any) -> None:
 
 def test_reglas_de_subcarpetas_ordenadas_por_ruta_posix(tmp_path: Path) -> None:
     # `/` (0x2F) va antes que `0` (0x30); `\` (0x5C) iría después: el orden por `str(ruta)` de
-    # Windows lo invertiría. Solo `rglob` baja a las subcarpetas.
+    # Windows lo invertiría. El recorrido baja a las subcarpetas.
     _write_rule(tmp_path, "a0.json", id="plana")
     _write_rule(tmp_path, "a/x.json", id="subcarpeta")
     _write_rule(tmp_path, "a/b/y.json", id="honda")

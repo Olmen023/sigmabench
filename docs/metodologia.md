@@ -13,7 +13,8 @@ están en [diseno.md](diseno.md).
   (`rules_available`); por regla, aciertos, disparos fuera de etiqueta y disparos por variante de
   pipeline [D10, D18, D20].
 - No mide falsos positivos ni precisión: no hay corpus benigno y `inputs.benign_corpus` es
-  siempre `null` [D5].
+  `null` salvo con `--benign`, que cuenta disparos en registros aportados por el usuario y no da
+  ninguna tasa [D5, D58].
 - «Detectada» solo dice que una regla con la etiqueta correcta dispara en alguna muestra con esa
   etiqueta; no prueba que la regla cubra la técnica en general [D10].
 - Las etiquetas de las muestras se toman como verdad. Salen de la ruta o de un fichero lateral
@@ -155,6 +156,13 @@ el resultado con la evaluación sin prefiltro [D24].
   `PYTHONHASHSEED` o la forma de la ruta de entrada (relativa, absoluta o con `..`) [D40].
 - Las versiones de las dependencias quedan fijadas en `uv.lock`, con el corte
   `exclude-newer = 2026-12-05` de `pyproject.toml` (`evtx` 0.15.0, `pysigma` 2.3.0) y se registran en `inputs.versions` [D14, D21].
+
+## Comparar dos informes
+
+`sigmabench compare` solo da una conclusión si lo único que cambia son las reglas. Si cambia algo más
+(etiquetas, muestras, motor, lector, versiones o esquema), lista las diferencias y dice que no se
+puede concluir mejora ni empeoramiento [D55]. Un cambio en `off_target` no es un cambio en falsos
+positivos [P4], y con un informe provisional la comparación es provisional [D21, D55].
 
 ## Atribución y correos
 

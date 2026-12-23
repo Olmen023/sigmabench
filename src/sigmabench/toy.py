@@ -22,6 +22,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from sigmabench.files import walk_files
 from sigmabench.labeling import labels_from_sigma_tags
 from sigmabench.models import Event, RuleInfo, clean_author
 
@@ -75,7 +76,8 @@ class ToyRuleEngine:
     def load_rules(self, rules_dir: Path) -> Sequence[RuleInfo]:
         root = rules_dir.resolve()
         self._rules = []
-        for p in sorted(root.rglob("*.json"), key=lambda q: q.relative_to(root).as_posix()):
+        paths = (p for p in walk_files(root) if p.match("*.json"))
+        for p in sorted(paths, key=lambda q: q.relative_to(root).as_posix()):
             try:
                 data = json.loads(p.read_text(encoding="utf-8"))
             except ValueError as exc:  # también UTF-8 no válido

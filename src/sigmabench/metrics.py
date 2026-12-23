@@ -186,6 +186,35 @@ def _variants(rule: RuleInfo, ok: list[SampleResult]) -> dict[str, dict[str, int
     return {v: (c if own is None or v in own else None) for v, c in sorted(counts.items())}
 
 
+@dataclass(frozen=True)
+class BenignRuleMetric:
+    """Regla que dispara en los registros benignos del usuario: recuentos, sin tasas."""
+
+    rule_id: str
+    files: int
+    events: int
+    # Como `RuleMetric.variants`, con {"files", "events"}.
+    variants: dict[str, dict[str, int] | None] | None = None
+
+
+def compute_benign(run: RunResult) -> list[BenignRuleMetric]:
+    """Solo las reglas que disparan en algún fichero, por id. Las etiquetas no intervienen."""
+    ok = [r for r in run.samples if r.error is None]
+    out: list[BenignRuleMetric] = []
+    for rule in sorted(run.rules, key=lambda r: r.rule_id):
+        events = [r.fired[rule.rule_id] for r in ok if rule.rule_id in r.fired]
+        if not events:
+            continue
+        variants = None
+        if run.variants_reported:
+            variants = {
+                v: None if c is None else {"files": c["samples"], "events": c["events"]}
+                for v, c in _variants(rule, ok).items()
+            }
+        out.append(BenignRuleMetric(rule.rule_id, len(events), sum(events), variants))
+    return out
+
+
 def _breakdown(
     rules: list[RuleInfo], rule_metrics: list[RuleMetric]
 ) -> dict[str, dict[str, dict[str, int]]]:

@@ -14,7 +14,7 @@ Not related to other projects that use the name "sigmabench".
 
 ## Status
 
-Version 0.1.0, not released. Implemented: labels from the sample path or from a sidecar file,
+Version 0.2.0, not released. Implemented: labels from the sample path or from a sidecar file,
 metrics, JSON/Markdown reports (schema 2.2), the CLI, a real rule engine over the pySigma AST
 (`--engine pysigma-ast`, with the Sysmon and Windows audit pipelines) and an EVTX reader
 (`--reader evtx`). Rules the engine cannot evaluate faithfully are excluded with a reason and
@@ -76,6 +76,61 @@ With `rules_commit`, every rule cited in the report links to its file in the Sig
 at that commit; without it, only the relative path is given. Per-technique metrics need a sidecar
 labels file (`--labels <name>.labels.json`); see [labels/](labels/README.md).
 
+## Comparing two reports
+
+`compare` says what changed between two `report.json` files, for example after moving to another
+SigmaHQ release:
+
+```
+uv run sigmabench compare before.json after.json --format md
+uv run sigmabench compare before.json after.json --out <out-dir> --fail-on-lost
+```
+
+It lists the samples that become detected or stop being detected, per tactic and per technique; the
+rules whose hits or `off_target` change; and the rules added, removed, or moved between evaluated and
+excluded, with the reason. `--out` writes `compare.json` and `compare.md`; the output is
+deterministic, like `run`.
+
+- Only a change of rules makes two reports comparable. If the schema, sigmabench version, engine,
+  reader, dependency versions, samples or labels differ, the output starts with a **NO COMPARABLES**
+  warning (also on standard error) and draws no conclusion.
+- A comparison with a provisional report is provisional, and a change in `off_target` is not a change
+  in false positives.
+- `--fail-on-lost` exits with code 3 if any sample stops being detected, for use in CI. Invalid
+  input exits with code 2. Reports that are not comparable do not change the exit code
+  by themselves, so exit code 0 with that warning does not mean "no regression".
+
+With the two provisional reports in [docs/resultados/](docs/resultados/), 4 samples become detected
+and 1 stops being detected, and the result is "not comparable" because 3 samples changed label
+and the report schema is newer.
+
+## Your own benign logs
+
+`--benign <dir>` also runs the rules over logs that you declare benign, and lists which rules fire on
+them:
+
+```
+uv run sigmabench run --engine pysigma-ast --reader evtx \
+  --rules <rules-dir> --samples <samples-dir> --benign <benign-dir> --out <out-dir>
+```
+
+It reports counts of files and events per rule, never a false-positive rate: nobody checks that the
+logs are benign, and they do not represent any other environment. No benign corpus is included.
+Without the option, reports do not change. **Relative paths of your logs go into the report**; rename
+them before publishing it if they contain user or host names.
+
+## ATT&CK Navigator layer
+
+```
+uv run sigmabench navigator report.json --out <out-dir>
+```
+
+writes `navigator.json`, a layer (format 4.5) with the techniques that label at least one sample:
+detected, not detected, no rule for it, or not measured. Technique labels come
+from `--labels` or from technique IDs in the sample paths; a report without any, such as the published
+one of 2026-12-22, exits with code 2. The layer is
+marked as provisional when the report is. It has not been opened in Navigator yet.
+
 ## What it measures and what it does not
 
 - Detection per technique and per tactic, on labelled attack samples only.
@@ -83,7 +138,7 @@ labels file (`--labels <name>.labels.json`); see [labels/](labels/README.md).
   or overlap signal, **not** a false positive: the samples are attacks, and one attack can
   exercise several techniques.
 - There is no false-positive rate and no precision: there is no benign corpus
-  (`inputs.benign_corpus` is always `null`).
+  (`inputs.benign_corpus` is `null` unless you pass `--benign`).
 - A report is not official while its labels come from the path alone or from a `draft` sidecar.
 
 A provisional, non-official real report (per tactic, without a sidecar) is kept in
@@ -134,7 +189,7 @@ sigmabench parses untrusted input: EVTX files (through the `evtx` Rust parser) a
 rules (through pySigma and `yaml.safe_load`). Samples are only parsed, never executed. Even so,
 run it on data you obtained from a source you trust, preferably in an isolated environment, and
 treat malware sample collections as hostile. Report security problems privately (GitHub private
-vulnerability reporting, once the repository is public), not in a public issue.
+vulnerability reporting), not in a public issue.
 
 Robustness against hostile input is audited in [docs/robustez.md](docs/robustez.md): the
 tool's own regexes, wildcard matching and readers run in linear time, and deeply nested input is

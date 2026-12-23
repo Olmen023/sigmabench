@@ -62,7 +62,38 @@ comodines).
    para la igualdad, comparar por intersección de conjuntos. Esta segunda es exacta y lineal, pero
    deja cuadráticos `startswith`, `endswith` y `contains`. Un tope cambiaría resultados.
 3. **Un tiempo máximo por muestra** con un proceso aparte. Cerraría los puntos 9 y 10, pero
-   choca con la decisión de trabajar en un solo proceso (decisión 24).
+   choca con la decisión de trabajar en un solo proceso (decisión 24). Diseño escrito y sin
+   programar en «Tiempo máximo por muestra: diseño» (decisión 57).
+
+## Tiempo máximo por muestra: diseño
+
+Diseño de la propuesta 3, sin programar (decisión 57).
+
+**Por qué no se programa.** Un límite de reloj no puede garantizar el mismo informe byte a byte: que
+una muestra se corte depende de la máquina y de su carga. Solo se puede garantizar que una ejecución
+sin cortes sale igual que sin límite. Además:
+
+- `re` retiene el intérprete mientras busca: un hilo no la interrumpe, y `signal.setitimer` no existe
+  en Windows. Hace falta un proceso hijo, que contradice la decisión 24.
+- En Windows el hijo solo puede arrancar con `spawn`, y ahí se generó el informe publicado.
+
+**Cómo sería.**
+
+- Opción `--sample-timeout <segundos>`, apagada por defecto. Sin ella, el camino actual, intacto.
+- Un único hijo con `spawn` carga las reglas y evalúa las muestras en serie. Si una pasa del límite,
+  el padre lo mata, lo relanza y sigue con la siguiente. La carga de las reglas va aparte del límite.
+- La muestra cortada queda con `error` = «TimeoutError: tiempo máximo por muestra (N s)», con el
+  límite pedido y no el tiempo medido, y sin disparos. Cuenta en `samples_errored`: sigue en el
+  denominador, pero declarada como error, igual que una muestra ilegible (decisión 11).
+- `inputs.sample_timeout` = `{"seconds", "samples_timed_out": [rutas]}`, solo con la opción y subiendo
+  la versión menor del esquema.
+- Con algún corte, el Markdown lo dice en la cabecera, marca el informe como no reproducible y la
+  orden sale con un código propio después de escribirlo.
+- La regla culpable no se identifica. Para saberlo habría que repetir la muestra regla a regla.
+- `compare` ya lo trataría bien: una muestra que pasa a dar error dispara el aviso `lectura`.
+
+**Mientras tanto**, con reglas de terceros hay que usar un `timeout` externo, que corta la ejecución
+entera y no deja informe.
 
 ## Comprobaciones tras la revisión Opus
 
@@ -224,3 +255,26 @@ Límites: una sola semilla y solo en Windows; los dos renombrados finales no son
 interrupción brusca puede dejar un `.report.*.tmp`; argparse repite los argumentos que recibe y el
 mensaje de éxito repite `--out`, así que una ruta personal escrita ahí sale por pantalla, no en el
 informe; con `--format md` se conserva el `report.json` de una ejecución anterior.
+
+## Fuzzing de `compare`, `navigator` y `--benign`
+
+Con dos guiones de un solo uso, sobre informes sintéticos y el de ejemplo con valores cambiados,
+borrados, repetidos o bytes rotos, y sobre directorios `--benign` con ficheros corruptos, enlaces rotos
+o en bucle y nombres raros. Se exige código 0, 2 o 3 (el 3 solo con `--fail-on-lost`), sin traza, sin
+rutas absolutas y sin dejar un informe a medias.
+
+| Objetivo | Casos | Trazas | Rutas absolutas |
+|---|---:|---:|---:|
+| `compare` y `navigator`, antes de los arreglos | 21765 | 0 | 0 |
+| `compare` y `navigator`, después | 7386 | 0 | 0 |
+| `run --benign`, después | 2429 | 0 | 0 |
+
+No encontró errores. Los que hubo salieron de dos revisiones independientes: un informe de 1 MB podía
+pedir varios GB de memoria y la huella de `--benign` cargaba cada fichero entero. Una tercera
+revisión, de esos arreglos, encontró que el primer tope no contaba la longitud de las rutas. Límites: cuatro
+semillas y un minuto escaso cada una, solo en Linux.
+
+Una revisión posterior en Windows (2026-12-23) encontró que las uniones NTFS se recorrían y que un
+subdirectorio ilegible se omitía en silencio (decisión 61). Allí las pruebas usan uniones, que no
+piden privilegios; las de enlaces simbólicos a ficheros se siguen saltando. El fuzzing no se ha
+repetido en Windows.

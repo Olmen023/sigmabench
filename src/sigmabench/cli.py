@@ -1,4 +1,4 @@
-"""CLI: `sigmabench run` y `sigmabench labels`."""
+"""CLI: `sigmabench run`, `labels`, `compare` y `navigator`."""
 
 from __future__ import annotations
 
@@ -9,12 +9,17 @@ import platform
 import re
 import sys
 import uuid
+from collections import Counter
 from collections.abc import Callable, Sequence
 from importlib import metadata
 from pathlib import Path
 from typing import Any
 
 from sigmabench import __version__
+from sigmabench.compare import compare_reports
+from sigmabench.compare_input import load_report
+from sigmabench.compare_report import comparison_markdown
+from sigmabench.files import unvisited_dirs
 from sigmabench.interfaces import (
     EventReader,
     ReportsExclusions,
@@ -30,11 +35,14 @@ from sigmabench.labeling import (
 )
 from sigmabench.metrics import compute
 from sigmabench.models import Sample
+from sigmabench.navigator import navigator_layer
 from sigmabench.report import (
+    BenignCorpus,
     build_report,
     check_rules_root,
     digest_files,
     digest_names,
+    digest_samples,
     to_json,
     to_markdown,
 )
@@ -100,6 +108,8 @@ ENGINE_PACKAGES: dict[str, tuple[str, ...]] = {
     "pysigma-ast": ("pysigma", "pysigma-pipeline-sysmon", "pysigma-pipeline-windows"),
 }
 READER_PACKAGES: dict[str, tuple[str, ...]] = {"json": (), "evtx": ("evtx",)}
+# Con `compare --fail-on-lost`. No es 1, que es lo que da Python con una excepción sin capturar.
+EXIT_LOST = 3
 RULE_SUFFIXES = (".json", ".yml", ".yaml")
 
 # Lista blanca de --inputs-meta (decisiones 23 y 31): valores declarados, no verificados.
@@ -125,6 +135,11 @@ def _parser() -> argparse.ArgumentParser:
     r.add_argument("--engine", choices=sorted(ENGINES), default="toy")
     r.add_argument("--reader", choices=sorted(READERS), default="json")
     r.add_argument(
+        "--benign",
+        type=Path,
+        help="directorio de registros que declaras benignos: cuenta qué reglas saltan en ellos",
+    )
+    r.add_argument(
         "--inputs-meta",
         type=Path,
         help=(
@@ -139,12 +154,95 @@ def _parser() -> argparse.ArgumentParser:
     lb.add_argument("--samples", type=Path, required=True)
     lb.add_argument("--labels", type=Path)
     lb.add_argument("--reader", choices=sorted(READERS), default="json")
+
+    c = sub.add_parser("compare", help="dice qué cambia entre dos informes report.json")
+    c.add_argument("before", type=Path, metavar="antes.json", help="informe de partida")
+    c.add_argument("after", type=Path, metavar="despues.json", help="informe nuevo")
+    c.add_argument("--out", type=Path, help="directorio de salida (por defecto, solo stdout)")
+    c.add_argument("--format", choices=("json", "md", "both"), default="both")
+    c.add_argument(
+        "--fail-on-lost",
+        action="store_true",
+        help=f"sale con código {EXIT_LOST} si alguna muestra deja de detectarse",
+    )
+
+    n = sub.add_parser("navigator", help="capa de ATT&CK Navigator con las técnicas detectadas")
+    n.add_argument("report", type=Path, metavar="informe.json")
+    n.add_argument("--out", type=Path, help="directorio de salida (por defecto, solo stdout)")
+    n.add_argument("--attack-version", help="versión de ATT&CK que declara la capa, p. ej. 18")
     return p
 
 
 def _require_dir(path: Path) -> None:
     if not path.is_dir():
         raise OSError(f"no es un directorio: {path.name}")
+
+
+def _inside(path: Path, root: Path) -> bool:
+    """¿`path` es `root` o está dentro? Resuelve enlaces y compara ficheros, no texto."""
+    real = path.resolve()
+    return any(p.samefile(root) for p in (real, *real.parents))
+
+
+def _warn_unvisited(option: str, root: Path) -> None:
+    """Avisa de los subdirectorios que quedan fuera: el informe no los menciona."""
+    linked, unreadable = unvisited_dirs(root.resolve())
+    if linked:
+        print(
+            f"aviso: {option}: {len(linked)} subdirectorios son enlaces y no se recorren",
+            file=sys.stderr,
+        )
+    if unreadable:
+        shown = ", ".join(unreadable[:10]) + (", ..." if len(unreadable) > 10 else "")
+        print(
+            f"aviso: {option}: {len(unreadable)} subdirectorios no se pueden leer y se omiten: "
+            f"{shown}",
+            file=sys.stderr,
+        )
+
+
+def _file_ids(samples: list[Sample]) -> set[tuple[int, int]]:
+    """Identidad de cada fichero, la misma por cualquier enlace, también duro."""
+    return {(st.st_dev, st.st_ino) for st in (s.path.stat() for s in samples)}
+
+
+def _benign_samples(benign: Path, samples: Path, reader: EventReader) -> list[Sample]:
+    """Ficheros de `--benign`, sin etiquetas; ValueError si no hay o se solapan con `--samples`."""
+    if not benign.is_dir():
+        raise OSError(f"--benign: no es un directorio: {benign.name}")
+    found = discover_samples(benign, reader.extensions)
+    attacks = discover_samples(samples, reader.extensions)
+    # También fichero a fichero: un enlace dentro de un directorio puede apuntar al otro, o los
+    # dos a un mismo fichero de fuera.
+    if (
+        _inside(benign, samples)
+        or _inside(samples, benign)
+        or any(_inside(s.path, samples) for s in found)
+        or any(_inside(s.path, benign) for s in attacks)
+        or _file_ids(found) & _file_ids(attacks)
+    ):
+        raise ValueError(
+            "--benign y --samples se solapan (el mismo directorio o fichero, o uno dentro del otro)"
+        )
+    _warn_unvisited("--benign", benign)
+    if not found:
+        raise ValueError(
+            f"--benign: no hay ningún fichero del lector {reader.name} "
+            f"({', '.join(reader.extensions)})"
+        )
+    for s in found:
+        try:
+            s.rel_path.encode("utf-8")
+        except UnicodeEncodeError:
+            raise ValueError(
+                f"--benign: nombre de fichero que no es UTF-8: {ascii(s.path.name)}"
+            ) from None
+    # Las etiquetas que daría la ruta no tienen sentido aquí.
+    return [Sample(s.rel_path, s.path, frozenset(), frozenset()) for s in found]
+
+
+def _benign_progress(n: int, total: int, sample: Sample) -> None:
+    print(f"[benigno {n}/{total}] {sample.rel_path}", file=sys.stderr, flush=True)
 
 
 def _warn_missing(samples: list[Sample], sidecar: Sidecar | None) -> None:
@@ -177,6 +275,7 @@ def _describe_error(exc: Exception) -> str:
 def _cmd_labels(args: argparse.Namespace) -> int:
     reader = READERS[args.reader]()
     _require_dir(args.samples)
+    _warn_unvisited("--samples", args.samples)
     sidecar = load_sidecar(args.labels) if args.labels else None
     samples = discover_samples(args.samples, reader.extensions, sidecar)
     _warn_missing(samples, sidecar)
@@ -273,6 +372,13 @@ def _cmd_run(args: argparse.Namespace) -> int:
     reader = READERS[args.reader]()
     _require_dir(args.rules)
     _require_dir(args.samples)
+    _warn_unvisited("--rules", args.rules)
+    _warn_unvisited("--samples", args.samples)
+    benign_files = (
+        None if args.benign is None else _benign_samples(args.benign, args.samples, reader)
+    )
+    # Antes de evaluar: si los registros crecen mientras tanto, la huella no es la de esos cambios.
+    benign_digest = None if benign_files is None else digest_samples(benign_files)
     sidecar = load_sidecar(args.labels) if args.labels else None
     meta = load_inputs_meta(args.inputs_meta) if args.inputs_meta else None
     _check_meta_vs_sidecar(meta, sidecar)
@@ -291,6 +397,15 @@ def _cmd_run(args: argparse.Namespace) -> int:
     samples = discover_samples(args.samples, reader.extensions, sidecar)
     _warn_missing(samples, sidecar)
     result = run(engine, reader, rules, samples, progress=_progress)
+    benign = None
+    if (
+        benign_files is not None and benign_digest is not None
+    ):  # después de las muestras, con el mismo motor y lector
+        benign = BenignCorpus(
+            run(engine, reader, rules, benign_files, progress=_benign_progress),
+            files_digest=digest_names(s.rel_path for s in benign_files),
+            content_digest=benign_digest,
+        )
     failures = engine if isinstance(engine, ReportsVariantFailures) else None
     report = build_report(
         result,
@@ -305,19 +420,66 @@ def _cmd_run(args: argparse.Namespace) -> int:
         declared_meta=meta,
         variant_a_failed=failures.variant_a_failed if failures else None,
         variant_b_failed=failures.variant_b_failed if failures else None,
+        benign=benign,
     )
-    text_json, text_md = to_json(report), to_markdown(report)
+    _emit(args, "report", to_json(report), to_markdown(report))
+    return 0
+
+
+def _emit(args: argparse.Namespace, stem: str, text_json: str, text_md: str) -> None:
+    """Escribe `<stem>.json` y `<stem>.md` en `--out`, o uno de los dos en stdout."""
     if args.out:
         reports = {}
         if args.format in ("json", "both"):
-            reports["report.json"] = text_json
+            reports[f"{stem}.json"] = text_json
         if args.format in ("md", "both"):
-            reports["report.md"] = text_md
+            reports[f"{stem}.md"] = text_md
         _write_reports(args.out, reports)
         print(f"informe escrito en {args.out}")
     else:
         sys.stdout.write(text_md if args.format == "md" else text_json)
+
+
+def _lost_causes(result: dict[str, Any]) -> set[tuple[str, str]]:
+    """(muestra, causa) de cada detección perdida: la causa es la misma en todas sus etiquetas."""
+    return {(e["path"], e["cause"]) for row in result["labels"] for e in row["lost"]}
+
+
+def _cmd_compare(args: argparse.Namespace) -> int:
+    result = compare_reports(load_report(args.before), load_report(args.after))
+    for w in result["warnings"]:
+        print(f"aviso: no comparables ({w['code']}): {w['message']}", file=sys.stderr)
+    _emit(args, "compare", to_json(result), comparison_markdown(result))
+    lost = len(result["samples"]["detection_lost"])
+    if args.fail_on_lost and lost:
+        causes = Counter(
+            cause for p, cause in _lost_causes(result) if p in result["samples"]["detection_lost"]
+        )
+        detail = ", ".join(f"{name}: {n}" for name, n in sorted(causes.items()))
+        note = "" if result["comparable"] else "; los informes no son comparables"
+        print(
+            f"fallo: {lost} muestras dejan de detectarse (causa: {detail}){note}", file=sys.stderr
+        )
+        return EXIT_LOST
     return 0
+
+
+def _cmd_navigator(args: argparse.Namespace) -> int:
+    layer = to_json(navigator_layer(load_report(args.report), args.attack_version))
+    if args.out:
+        _write_reports(args.out, {"navigator.json": layer})
+        print(f"capa escrita en {args.out}")
+    else:
+        sys.stdout.write(layer)
+    return 0
+
+
+COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
+    "run": _cmd_run,
+    "labels": _cmd_labels,
+    "compare": _cmd_compare,
+    "navigator": _cmd_navigator,
+}
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -326,7 +488,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     try:
-        return _cmd_labels(args) if args.command == "labels" else _cmd_run(args)
+        return COMMANDS[args.command](args)
     except MissingDependency as exc:
         print(f"error: falta {exc.module} (instala las dependencias: uv sync)", file=sys.stderr)
         return 2

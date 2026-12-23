@@ -607,6 +607,107 @@ revisión Opus.**
       v6.8.0).
     - El README declara los límites conocidos.
 
+55. **`sigmabench compare <antes.json> <despues.json>` (pedida por el mantenedor; los detalles los
+    decidió el agente que la programó y él los confirmó el 2026-12-22).**
+    - **Un solo formato propio**, `sigmabench-compare/1`, en JSON y Markdown. El informe de `run` no
+      cambia. Se escribe en `compare.json` y `compare.md`.
+    - **Detección por muestra sin las etiquetas de las reglas.** Se deduce de
+      `labels[].detecting_rules` y `samples[].fired_rules`, así que sirve para todo el esquema 2.x y
+      no solo desde la 2.2. Se comprueba que cada informe sea coherente consigo mismo (recuentos por
+      etiqueta, aciertos y disparos por regla); si no lo es, no se compara (salida 2).
+    - **Comparable** es que solo cambien las reglas. Cualquier otra diferencia (esquema, versión de
+      sigmabench, motor, lector, versiones, muestras, lectura de las muestras, etiquetas o
+      equivalencias) se avisa arriba del informe y en stderr, y la conclusión pasa a ser
+      `no_concluyente`. También si todo consta igual y los resultados cambian: el código cambió sin
+      cambiar de versión, o el contenido de las muestras.
+    - **Una muestra deja de detectarse** si estaba detectada y ya no lo está con ninguna etiqueta
+      (también si ya no está en el informe), o si deja de estarlo en una etiqueta que conserva. Si
+      cambia de etiqueta y sigue detectada, no cuenta.
+    - **`--fail-on-lost` sale con código 3** en ese caso. El 2 es «entrada no válida» y el 1 es lo que
+      da Python con un fallo interno. El mensaje dice la causa. Que los informes no sean comparables
+      avisa, pero no cambia el código: un 0 con ese aviso no significa que no haya regresión.
+    - **Límite señalado por el asesor:** los dos informes publicados dicen `0.1.0` aunque el código
+      cambió. Si además cambian las reglas, `compare` no puede notarlo. Se declara en cada
+      comparación; evitarlo pide subir la versión en cada cambio de comportamiento
+      (decisión 60).
+    - **Reglas:** se emparejan por id; las excluidas sin id propio, por ruta. Misma ruta con otro id
+      es otra regla. Toda regla citada lleva autor y enlace (decisión 31); un enlace que no tenga la
+      forma del de `run` es entrada no válida.
+    - Si cambian las reglas y nada más, la conclusión es `sin_efecto`, no `sin_cambios`. Una regla
+      también sale como cambiada si solo cambian sus etiquetas o las muestras en las que acierta.
+    - Tope de 100 millones de caracteres en las detecciones (muestras x etiquetas x reglas, con sus
+      rutas e ids): la salida crece con ellas y un informe de 1 MB podía pedir varios GB.
+    - Contrastada con `docs/resultados/2026-12-22-cambios.md`, escrito antes a mano: coinciden todas
+      las cifras y muestras (`tests/test_compare.py`).
+
+56. **El repositorio ya es público (2026-12-22) y el CI pasa a Node 24.** La decisión 54 se escribió
+    antes de publicar y se deja como estaba. No hay ninguna versión publicada.
+    - `actions/checkout` v6.1.0 y `astral-sh/setup-uv` v8.3.2 sustituyen a las de la decisión 54, que
+      usaban Node 20. Los hashes se comprobaron con `git ls-remote` contra las etiquetas de cada
+      repositorio oficial, y el `action.yml` de cada commit declara `node24`.
+    - No se eligieron las más nuevas (v7.0.1 y v10.4.2): se busca salir de Node 20 con el menor salto,
+      en versiones con meses de uso. La v8.3.2 trae además la suma de comprobación de uv 0.11.6, la
+      versión fijada.
+    - El workflow solo se ejecuta en `main` y en los PR, así que en la rama no se ha probado.
+
+57. **Tiempo máximo por muestra: solo el diseño (propuesto por el asesor y confirmado por el
+    mantenedor el 2026-12-22).** Un límite de reloj no puede dar siempre el mismo informe, y la única
+    forma de aplicarlo es otro proceso, que contradice la decisión 24. El diseño y sus motivos están en
+    `docs/robustez.md`. El riesgo ya estaba documentado, con un `timeout` externo como remedio.
+
+58. **`run --benign <dir>`: qué reglas saltan en registros que el usuario declara benignos (propuesto
+    por el asesor y confirmado por el mantenedor el 2026-12-22).**
+    - Es opcional. Sin ella, el informe es idéntico byte a byte al de antes, con esquema 2.2. Con ella,
+      el esquema es 2.3: el informe declara la versión mínima que lo describe.
+    - Se dan recuentos de ficheros y eventos por regla, y ninguna tasa. No se llaman falsos positivos:
+      nadie comprueba que los registros sean benignos, y no representan a ningún entorno. Una regla
+      sin disparos tampoco queda probada como silenciosa.
+    - `inputs.benign_corpus` pasa de `null` a un objeto con dos huellas, la de las rutas y la del
+      contenido. Es el único punto que no es añadir una clave: cambia el tipo de una que siempre valía
+      `null`.
+    - No toca `labels`, `rules`, `samples` ni `summary`. Un fichero ilegible se declara y no aborta. Un
+      directorio vacío, inexistente o que comparta algún fichero con `--samples` (también por enlaces) es
+      salida 2. Los subdirectorios que son enlaces no se recorren, y se avisa.
+    - La huella del contenido se calcula antes de evaluar: si un registro cambia durante la ejecución,
+      no corresponde a lo evaluado.
+    - El repositorio no incluye ningún corpus ni recomienda uno.
+    - `compare` no compara estos disparos, y un informe con la opción frente a otro sin ella da el aviso
+      `esquema`.
+
+59. **`sigmabench navigator <informe.json>`: capa de ATT&CK Navigator (propuesto por el asesor y
+    confirmado por el mantenedor el 2026-12-22).**
+    - Formato 4.5, comprobado en el repositorio oficial `mitre-attack/attack-navigator`. La capa se
+      genera, pero no se ha abierto en Navigator.
+    - Solo se pintan las técnicas que etiquetan alguna muestra. Ni las que declaran las reglas ni todas
+      las de una táctica: eso afirmaría una cobertura que no se ha medido.
+    - Un informe sin técnicas, como el publicado el 2026-12-22, es salida 2: una capa vacía se leería
+      como «nada cubierto». Las técnicas salen del fichero de etiquetas o de los ID de las rutas.
+    - Cuatro estados: detectada, no detectada con reglas, no detectada sin ninguna regla y sin medir
+      (todas sus muestras con error). Este último no lleva puntuación.
+    - Si el informe es provisional, lo dicen el nombre, la descripción y los metadatos de la capa.
+    - Las tácticas van como texto en la descripción. No se fija el campo `tactic` de cada técnica.
+    - Navigator no muestra las técnicas retiradas y el banco no puede saber cuáles son: la descripción
+      lista todas las exportadas. La versión de ATT&CK solo se declara con `--attack-version`.
+
+60. **La versión sube con cada cambio de comportamiento (confirmado por el mantenedor el
+    2026-12-22).** `compare` distingue el código por la versión que consta en el informe.
+    - Se empieza con 0.2.0, que añade `compare`, `navigator` y `--benign`. Un cambio que altere los
+      resultados o las órdenes sube la versión en `__init__.py`, `pyproject.toml` y `uv.lock`, y se
+      anota en el CHANGELOG. Los cambios de documentación o de pruebas no la suben.
+    - No implica publicar: no hay etiqueta ni versión publicada. Los informes de `docs/resultados/`
+      conservan la suya, 0.1.0.
+
+61. **Los enlaces a directorios y las uniones NTFS no se recorren en ninguna entrada (2026-12-23).**
+    - En Windows, `Path.rglob` entra en las uniones: con una que apunta a su propio directorio, un
+      fichero contaba como 64, y con dos el recorrido no terminaba. Contradecía la decisión 58 y
+      afectaba también a `--samples` y `--rules`. En POSIX el recorrido no cambia, salvo
+      que el motor de juguete, como ya hacía `pysigma-ast`, pasa por alto un directorio o un enlace
+      roto con nombre `.json` en `--rules`, que antes era salida 2.
+    - Un aviso en stderr dice cuántos enlaces quedan fuera y qué subdirectorios no se pueden leer, que
+      antes se omitían en silencio. El informe no los recoge y el código de salida no cambia.
+    - Pendiente del mantenedor: si un subdirectorio ilegible debe ser un error (salida 2) en lugar de
+      un aviso.
+
 ## Dudas abiertas
 
 - `dns-server-analytic`: pySigma usa `Microsoft-Windows-DNS-Server/Analytical` y Windows Server
